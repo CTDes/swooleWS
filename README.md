@@ -1,0 +1,128 @@
+# SwooleWS - Backend Multijugador para Juego Phaser
+
+Backend multijugador en tiempo real desarrollado con Swoole para un juego estilo Pokémon.
+
+## 🚀 Características
+
+- ✅ Conexión WebSocket persistente
+- ✅ Sincronización de posiciones en tiempo real
+- ✅ Gestión de salas dinámicas (una sala por mapa)
+- ✅ Sistema de batallas PvE con autoridad del servidor
+- ✅ Sistema híbrido de enemigos (privados y compartidos)
+- ✅ Chat por sala
+- ✅ Sistema de intercambio (trade) entre jugadores
+- ✅ Sistema de grupos/parties
+- ✅ Autenticación JWT con lista negra en Redis
+- ✅ Mapas exportados desde Tiled (JSON)
+
+## 📋 Requisitos
+
+- Docker y Docker Compose
+- PHP 8.2+ (con Swoole 5.0+)
+- MySQL 8.0+
+- Redis 7.0+
+
+## 🛠️ Instalación
+
+1. **Clonar el repositorio**
+```bash
+git clone <repository-url>
+cd SwooleWS
+```
+
+2. **Configurar variables de entorno**
+```bash
+cp .env.example .env
+# Editar .env con tus configuraciones
+```
+
+3. **Levantar servicios con Docker**
+```bash
+docker-compose up -d
+```
+
+4. **Instalar dependencias PHP**
+```bash
+docker-compose exec app composer install
+```
+
+5. **Ejecutar migraciones de base de datos**
+```bash
+# Las migraciones se ejecutan automáticamente al iniciar MySQL
+# O manualmente:
+docker-compose exec app php src/Database/Migrations/run.php
+```
+
+## 🎮 Uso
+
+### Iniciar el servidor
+
+```bash
+docker-compose up app
+```
+
+El servidor estará disponible en:
+- **WebSocket**: `ws://localhost:9501`
+- **HTTP REST API**: `http://localhost:8080`
+
+### Probar el servidor
+
+Ver la [documentación de testing](./TESTING.md) para guías detalladas sobre cómo probar el servidor con Postman, wscat, y otras herramientas.
+
+## 📁 Estructura del Proyecto
+
+```
+SwooleWS/
+├── src/              # Código fuente
+├── tests/            # Tests
+├── maps/             # Mapas exportados de Tiled (JSON)
+├── config/           # Configuraciones
+├── public/           # Archivos públicos (HTTP API)
+└── .docker/          # Configuración Docker
+```
+
+## 📚 Documentación
+
+- [Especificación Técnica](./MULTIPLAYER_BACKEND_SPEC.md)
+- [Arquitectura e Implementación](./ARCHITECTURE_AND_IMPLEMENTATION.md)
+- [Guía de Testing](./TESTING.md)
+
+## 🧪 Testing
+
+```bash
+# Ejecutar tests unitarios
+docker-compose exec app composer test
+
+# Ejecutar tests con coverage
+docker-compose exec app composer test:coverage
+```
+
+## 📝 Desarrollo
+
+### Agregar un nuevo mapa
+
+1. Exportar mapa desde Tiled en formato JSON
+2. Guardar en `maps/{mapId}.json`
+3. El servidor lo cargará automáticamente
+
+### Estructura de mapa Tiled
+
+Ver [ARCHITECTURE_AND_IMPLEMENTATION.md](./ARCHITECTURE_AND_IMPLEMENTATION.md) para detalles sobre el formato esperado.
+
+## 🔧 Configuración
+
+Las principales configuraciones se encuentran en `.env`:
+
+- `WS_PORT`: Puerto del servidor WebSocket (default: 9501)
+- `HTTP_PORT`: Puerto del servidor HTTP (default: 8080)
+- `MAX_PLAYERS_PER_ROOM`: Límite de jugadores por sala (default: 10)
+- `JWT_SECRET`: Secreto para firmar tokens JWT
+
+## 📄 Licencia
+
+[Agregar licencia]
+
+## 👥 Contribuidores
+
+[Agregar contribuidores]
+

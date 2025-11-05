@@ -1,0 +1,355 @@
+<?php
+
+namespace SwooleWS\Handlers;
+
+use Swoole\WebSocket\Server;
+use SwooleWS\Managers\ConnectionManager;
+use SwooleWS\Managers\PlayerManager;
+use SwooleWS\Managers\RoomManager;
+use SwooleWS\Managers\RateLimiter;
+
+/**
+ * Router principal de mensajes WebSocket
+ */
+class MessageHandler
+{
+    private ConnectionManager $connectionManager;
+    private PlayerManager $playerManager;
+    private RoomManager $roomManager;
+    private RateLimiter $rateLimiter;
+    private array $services;
+
+    public function __construct(
+        ConnectionManager $connectionManager,
+        PlayerManager $playerManager,
+        RoomManager $roomManager,
+        RateLimiter $rateLimiter,
+        array $services
+    ) {
+        $this->connectionManager = $connectionManager;
+        $this->playerManager = $playerManager;
+        $this->roomManager = $roomManager;
+        $this->rateLimiter = $rateLimiter;
+        $this->services = $services;
+    }
+
+    public function handle(Server $server, int $fd, ?string $playerId, array $data): void
+    {
+        $type = $data['type'] ?? '';
+        $payload = $data['payload'] ?? [];
+
+        // Manejar CONNECT (autenticación)
+        if ($type === 'CONNECT') {
+            $this->handleConnect($server, $fd, $payload);
+            return;
+        }
+
+        // Todos los demás mensajes requieren autenticación
+        if (!$playerId) {
+            // Intentar obtener playerId de nuevo (por si acaso hay un problema de sincronización)
+            $playerId = $this->connectionManager->getPlayerId($fd);
+            
+            if (!$playerId) {
+                $server->push($fd, json_encode([
+                    'type' => 'ERROR',
+                    'payload' => [
+                        'code' => 'UNAUTHORIZED',
+                        'message' => 'You must connect first. Please send CONNECT message with sessionToken.'
+                    ]
+                ]));
+                return;
+            }
+        }
+
+        // Enrutar mensajes autenticados
+        switch ($type) {
+            case 'MOVE':
+                $this->handleMove($server, $fd, $playerId, $payload);
+                break;
+            case 'CHANGE_MAP':
+                $this->handleChangeMap($server, $fd, $playerId, $payload);
+                break;
+            case 'BATTLE_ACTION':
+                $this->handleBattleAction($server, $fd, $playerId, $payload);
+                break;
+            case 'CHAT_MESSAGE':
+                $this->handleChatMessage($server, $fd, $playerId, $payload);
+                break;
+            default:
+                $server->push($fd, json_encode([
+                    'type' => 'ERROR',
+                    'payload' => [
+                        'code' => 'UNKNOWN_MESSAGE_TYPE',
+                        'message' => "Unknown message type: {$type}"
+                    ]
+                ]));
+        }
+    }
+
+
+    private function handleConnect(Server $server, int $fd, array $payload): void
+    {
+        $sessionToken = $payload['sessionToken'] ?? '';
+        
+        if (empty($sessionToken)) {
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'INVALID_CONNECT',
+                    'message' => 'sessionToken is required'
+                ]
+            ]));
+            return;
+        }
+        
+        // Validar token usando AuthService
+        $authService = $this->services['auth'] ?? null;
+        if (!$authService) {
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'SERVER_ERROR',
+                    'message' => 'Authentication service not available'
+                ]
+            ]));
+            return;
+        }
+        
+        $playerId = $authService->validateToken($sessionToken);
+        
+        if (!$playerId) {
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'AUTHENTICATION_FAILED',
+                    'message' => 'Invalid or expired token'
+                ]
+            ]));
+            return;
+        }
+        
+        // Autenticar conexión
+        $this->connectionManager->authenticate($fd, $playerId);
+        
+        // Verificar que la autenticación fue exitosa
+        $verifiedPlayerId = $this->connectionManager->getPlayerId($fd);
+        if ($verifiedPlayerId !== $playerId) {
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'AUTHENTICATION_FAILED',
+                    'message' => 'Failed to authenticate connection'
+                ]
+            ]));
+            return;
+        }
+        
+        // Log para debugging
+        error_log("CONNECT successful: fd={$fd}, playerId={$playerId}, verified={$verifiedPlayerId}");
+        
+        // Cargar estado del jugador
+        $playerData = $this->playerManager->loadPlayer($playerId);
+        
+        // Unir a sala
+        $roomId = $playerData['roomId'];
+        $this->roomManager->joinRoom($roomId, $playerId, $fd);
+        
+        // Enviar estado inicial
+        $roomState = $this->roomManager->getRoomState($roomId);
+        $server->push($fd, json_encode([
+            'type' => 'CONNECTED',
+            'payload' => [
+                'playerId' => $playerId,
+                'currentMap' => $roomId,
+                'position' => $playerData['position'],
+                'roomState' => $roomState
+            ]
+        ]));
+        
+        // Notificar a otros jugadores
+        $this->roomManager->broadcastToRoom($roomId, $fd, [
+            'type' => 'PLAYER_JOINED',
+            'payload' => [
+                'playerId' => $playerId,
+                'username' => $playerData['username'],
+                'position' => $playerData['position']
+            ]
+        ], $server);
+    }
+
+    private function handleMove(Server $server, int $fd, string $playerId, array $payload): void
+    {
+        // Rate limiting
+        if (!$this->rateLimiter->checkMove($fd)) {
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'RATE_LIMIT_EXCEEDED',
+                    'message' => 'Too many move requests'
+                ]
+            ]));
+            return;
+        }
+
+        $direction = $payload['direction'] ?? '';
+        $tileX = (int)($payload['tileX'] ?? 0);
+        $tileY = (int)($payload['tileY'] ?? 0);
+
+        // Obtener estado actual del jugador
+        $playerData = $this->playerManager->loadPlayer($playerId);
+        $currentRoom = $playerData['roomId'] ?? null;
+        $currentPos = $playerData['position'] ?? ['tileX' => 0, 'tileY' => 0];
+        
+        if (!$currentRoom) {
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'INVALID_STATE',
+                    'message' => 'Player not in a room'
+                ]
+            ]));
+            return;
+        }
+        
+        // Validar movimiento usando MapService
+        $mapService = $this->services['map'] ?? null;
+        if (!$mapService) {
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'SERVER_ERROR',
+                    'message' => 'Map service not available'
+                ]
+            ]));
+            return;
+        }
+        
+        // Debug: Log información del movimiento
+        error_log("MOVE attempt: playerId={$playerId}, map={$currentRoom}, from=({$currentPos['tileX']},{$currentPos['tileY']}), to=({$tileX},{$tileY})");
+        
+        // Validar que el mapa existe
+        if (!$mapService->mapExists($currentRoom)) {
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'MAP_NOT_FOUND',
+                    'message' => "Map '{$currentRoom}' not found"
+                ]
+            ]));
+            return;
+        }
+        
+        // Validar movimiento
+        if (!$mapService->validateMovement($currentRoom, $currentPos['tileX'], $currentPos['tileY'], $tileX, $tileY)) {
+            // Verificar qué falló específicamente
+            $distance = abs($tileX - $currentPos['tileX']) + abs($tileY - $currentPos['tileY']);
+            $isWalkable = $mapService->isWalkable($currentRoom, $tileX, $tileY);
+            
+            $reason = 'unknown';
+            if ($distance > 1) {
+                $reason = "distance too far ({$distance} tiles, max 1)";
+            } elseif (!$isWalkable) {
+                $reason = 'collision or out of bounds';
+            }
+            
+            error_log("MOVE failed: {$reason}");
+            
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'INVALID_MOVEMENT',
+                    'message' => "Cannot move to that position ({$reason})"
+                ]
+            ]));
+            return;
+        }
+        
+        // Actualizar posición
+        $this->playerManager->updatePosition($playerId, $tileX, $tileY);
+        
+        // Actualizar dirección si se proporciona
+        if (!empty($direction)) {
+            $playerData = $this->playerManager->loadPlayer($playerId);
+            $playerData['facing'] = $direction;
+            $this->playerManager->savePlayer($playerId);
+        }
+        
+        // Broadcast a otros jugadores
+        $this->roomManager->broadcastToRoom($currentRoom, $fd, [
+            'type' => 'PLAYER_MOVED',
+            'payload' => [
+                'playerId' => $playerId,
+                'position' => ['tileX' => $tileX, 'tileY' => $tileY],
+                'facing' => $direction ?: $playerData['facing'] ?? 'down'
+            ]
+        ], $server);
+        
+        // Confirmar movimiento al jugador
+        $server->push($fd, json_encode([
+            'type' => 'MOVE_CONFIRMED',
+            'payload' => [
+                'position' => ['tileX' => $tileX, 'tileY' => $tileY],
+                'facing' => $direction ?: $playerData['facing'] ?? 'down'
+            ]
+        ]));
+    }
+
+    private function handleChangeMap(Server $server, int $fd, string $playerId, array $payload): void
+    {
+        // TODO: Implementar cambio de mapa
+        $server->push($fd, json_encode([
+            'type' => 'ERROR',
+            'payload' => [
+                'code' => 'NOT_IMPLEMENTED',
+                'message' => 'Change map not implemented yet'
+            ]
+        ]));
+    }
+
+    private function handleBattleAction(Server $server, int $fd, string $playerId, array $payload): void
+    {
+        // TODO: Implementar acciones de batalla
+        $server->push($fd, json_encode([
+            'type' => 'ERROR',
+            'payload' => [
+                'code' => 'NOT_IMPLEMENTED',
+                'message' => 'Battle actions not implemented yet'
+            ]
+        ]));
+    }
+
+    private function handleChatMessage(Server $server, int $fd, string $playerId, array $payload): void
+    {
+        // Rate limiting
+        if (!$this->rateLimiter->checkChat($fd)) {
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'RATE_LIMIT_EXCEEDED',
+                    'message' => 'Too many chat messages'
+                ]
+            ]));
+            return;
+        }
+
+        $message = $payload['message'] ?? '';
+        
+        // TODO: Validar y filtrar mensaje
+        
+        // Broadcast a sala
+        $roomId = $this->playerManager->getCurrentRoom($playerId);
+        if ($roomId) {
+            $playerData = $this->playerManager->loadPlayer($playerId);
+            $this->roomManager->broadcastToRoom($roomId, -1, [
+                'type' => 'CHAT_MESSAGE_RECEIVED',
+                'payload' => [
+                    'playerId' => $playerId,
+                    'username' => $playerData['username'],
+                    'message' => $message,
+                    'timestamp' => time()
+                ]
+            ], $server);
+        }
+    }
+}
+

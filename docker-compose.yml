@@ -1,0 +1,100 @@
+version: '3.8'
+
+services:
+  # Servidor PHP con Swoole
+  app:
+    build:
+      context: .
+      dockerfile: .docker/php/Dockerfile
+    container_name: swoolews_app
+    volumes:
+      - ./:/var/www/html
+      - ./.docker/php/php.ini:/usr/local/etc/php/php.ini
+    environment:
+      - APP_ENV=${APP_ENV:-development}
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=${DB_DATABASE:-swoolews}
+      - DB_USERNAME=${DB_USERNAME:-swoolews}
+      - DB_PASSWORD=${DB_PASSWORD:-swoolews}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - JWT_SECRET=${JWT_SECRET}
+    ports:
+      - "9501:9501"  # WebSocket
+      - "8080:8080"  # HTTP REST
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - swoolews_network
+    restart: unless-stopped
+    command: php src/Server.php
+
+  # Base de datos MySQL
+  mysql:
+    image: mysql:8.0
+    container_name: swoolews_mysql
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:-root}
+      - MYSQL_DATABASE=${DB_DATABASE:-swoolews}
+      - MYSQL_USER=${DB_USERNAME:-swoolews}
+      - MYSQL_PASSWORD=${DB_PASSWORD:-swoolews}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./src/Database/Migrations:/docker-entrypoint-initdb.d
+    ports:
+      - "3306:3306"
+    networks:
+      - swoolews_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis (REQUERIDO para lista negra de tokens JWT)
+  redis:
+    image: redis:7-alpine
+    container_name: swoolews_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - swoolews_network
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Nginx (opcional, para desarrollo/producción)
+  nginx:
+    image: nginx:alpine
+    container_name: swoolews_nginx
+    volumes:
+      - ./public:/var/www/html/public
+      - ./.docker/nginx/nginx.conf:/etc/nginx/nginx.conf
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - app
+    networks:
+      - swoolews_network
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+  redis_data:
+
+networks:
+  swoolews_network:
+    driver: bridge
+

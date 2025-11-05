@@ -1,0 +1,15 @@
+{
+  "name": "swoolews-testing",
+  "version": "1.0.0",
+  "description": "Testing scripts for SwooleWS",
+  "scripts": {
+    "test:ws": "node tests/scripts/test-websocket.js"
+  },
+  "dependencies": {
+    "ws": "^8.16.0"
+  },
+  "devDependencies": {
+    "wscat": "^5.0.0"
+  }
+}
+

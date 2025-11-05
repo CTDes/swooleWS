@@ -1,0 +1,40 @@
+# Dependencies
+/vendor/
+composer.lock
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+storage/logs/
+
+# Cache
+.phpunit.cache/
+coverage/
+.phpunit.result.cache
+
+# Docker
+mysql_data/
+redis_data/
+
+# Maps (pueden ser grandes)
+# maps/*.json
+
+# Tests
+tests/.phpunit.cache/
+
