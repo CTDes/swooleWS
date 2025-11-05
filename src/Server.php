@@ -130,6 +130,12 @@ class Server
             return;
         }
         
+        if (strpos($path, '/api/maps') === 0) {
+            // Endpoints de mapas
+            $this->handleMapsRequest($request, $response, $path);
+            return;
+        }
+        
         // Si es la raíz, mostrar información de la API
         if ($path === '/' || $path === '/api') {
             $response->status(200);
@@ -141,6 +147,8 @@ class Server
                     '/api/auth/register' => 'POST - Register new player',
                     '/api/auth/login' => 'POST - Login and get token',
                     '/api/auth/logout' => 'POST - Logout (requires Authorization header)',
+                    '/api/maps/list' => 'GET - List available maps (requires Authorization)',
+                    '/api/maps/{mapName}' => 'GET - Download map JSON (requires Authorization)',
                     '/api/player/profile' => 'GET - Get player profile (coming soon)',
                 ],
                 'websocket' => [
@@ -291,6 +299,210 @@ class Server
                 'message' => 'Internal server error'
             ]));
         }
+    }
+
+    /**
+     * Manejar peticiones de mapas
+     */
+    private function handleMapsRequest($request, $response, string $path): void
+    {
+        // Solo aceptar GET
+        if ($request->server['request_method'] !== 'GET') {
+            $response->status(405);
+            $response->end(json_encode([
+                'error' => 'Method not allowed',
+                'message' => 'Only GET method is allowed'
+            ]));
+            return;
+        }
+
+        try {
+            // Autenticar request
+            $authHeader = $request->header['authorization'] ?? '';
+            $token = null;
+            
+            if (preg_match('/Bearer\s+(.*)$/i', $authHeader, $matches)) {
+                $token = $matches[1];
+            }
+            
+            if (empty($token)) {
+                $response->status(401);
+                $response->end(json_encode([
+                    'error' => 'Unauthorized',
+                    'message' => 'Invalid or missing authentication token'
+                ]));
+                return;
+            }
+            
+            // Validar token
+            $services = $this->bootstrap->getServices();
+            $authService = $services['auth'] ?? null;
+            
+            if (!$authService) {
+                throw new \RuntimeException('AuthService not available');
+            }
+            
+            $playerId = $authService->validateToken($token);
+            
+            if (!$playerId) {
+                $response->status(401);
+                $response->end(json_encode([
+                    'error' => 'Unauthorized',
+                    'message' => 'Invalid or expired token'
+                ]));
+                return;
+            }
+            
+            // Enrutar según el path
+            if ($path === '/api/maps/list' || strpos($path, '/api/maps/list') === 0) {
+                // GET /api/maps/list
+                // Calcular ruta absoluta al directorio maps
+                // Desde src/Server.php, dirname(__DIR__) = /var/www/html
+                $baseDir = dirname(__DIR__);
+                $mapsDir = $baseDir . '/maps/';
+                $maps = [];
+                
+                if (is_dir($mapsDir)) {
+                    $files = scandir($mapsDir);
+                    
+                    foreach ($files as $file) {
+                        // Omitir . y ..
+                        if ($file === '.' || $file === '..') {
+                            continue;
+                        }
+                        
+                        // Solo archivos JSON
+                        $extension = pathinfo($file, PATHINFO_EXTENSION);
+                        if (strtolower($extension) !== 'json') {
+                            continue;
+                        }
+                        
+                        $filePath = $mapsDir . '/' . $file;
+                        $mapName = pathinfo($file, PATHINFO_FILENAME); // Sin extensión
+                        $version = $this->getMapVersion($filePath);
+                        
+                        $maps[] = [
+                            'name' => $mapName,
+                            'version' => $version,
+                            'filename' => $file
+                        ];
+                    }
+                }
+                
+                $response->status(200);
+                $response->end(json_encode([
+                    'maps' => $maps
+                ]));
+                
+            } elseif (preg_match('#^/api/maps/([^/]+)$#', $path, $matches)) {
+                // GET /api/maps/{mapName}
+                $mapName = $matches[1];
+                $mapFile = $this->findMapFile($mapName);
+                
+                if (!$mapFile) {
+                    $response->status(404);
+                    $response->end(json_encode([
+                        'error' => 'Map not found',
+                        'message' => "Map '{$mapName}' does not exist"
+                    ]));
+                    return;
+                }
+                
+                // Leer y devolver el JSON del mapa
+                $mapJson = file_get_contents($mapFile);
+                
+                // Validar que sea JSON válido
+                $map = json_decode($mapJson, true);
+                if (json_last_error() !== JSON_ERROR_NONE) {
+                    $response->status(500);
+                    $response->end(json_encode([
+                        'error' => 'Internal server error',
+                        'message' => 'Invalid map file format'
+                    ]));
+                    return;
+                }
+                
+                $response->status(200);
+                $response->end($mapJson);
+                
+            } else {
+                $response->status(404);
+                $response->end(json_encode([
+                    'error' => 'Not found',
+                    'message' => 'Endpoint not found'
+                ]));
+            }
+            
+        } catch (\Exception $e) {
+            $this->logger->error("Error in maps endpoint: " . $e->getMessage());
+            $response->status(500);
+            $response->end(json_encode([
+                'error' => 'Internal server error',
+                'message' => 'An error occurred while processing the request'
+            ]));
+        }
+    }
+
+    /**
+     * Normalizar nombre de mapa (si viene sin sufijo _csv, agregarlo)
+     */
+    private function normalizeMapName(string $mapName): string
+    {
+        // Remover extensión .json si existe
+        $mapName = preg_replace('/\.json$/', '', $mapName);
+        
+        // Si no termina en _csv, agregarlo
+        if (!preg_match('/_csv$/', $mapName)) {
+            $mapName .= '_csv';
+        }
+        
+        return $mapName;
+    }
+
+    /**
+     * Obtener versión del mapa desde el JSON de Tiled
+     */
+    private function getMapVersion(string $mapPath): string
+    {
+        if (!file_exists($mapPath)) {
+            return '1.0.0';
+        }
+        
+        $json = file_get_contents($mapPath);
+        $map = json_decode($json, true);
+        
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            return '1.0.0';
+        }
+        
+        // El campo version está en el nivel raíz del JSON de Tiled
+        return $map['version'] ?? '1.0.0';
+    }
+
+    /**
+     * Buscar archivo de mapa (intenta con y sin sufijo)
+     */
+    private function findMapFile(string $baseName): ?string
+    {
+        // Desde src/Server.php, dirname(__DIR__) = /var/www/html
+        $baseDir = dirname(__DIR__);
+        $mapsDir = $baseDir . '/maps/';
+        
+        // Primero intentar con el nombre normalizado
+        $normalized = $this->normalizeMapName($baseName);
+        $filePath = $mapsDir . '/' . $normalized . '.json';
+        
+        if (file_exists($filePath)) {
+            return $filePath;
+        }
+        
+        // Si no existe, intentar con el nombre original
+        $filePath = $mapsDir . '/' . $baseName . '.json';
+        if (file_exists($filePath)) {
+            return $filePath;
+        }
+        
+        return null;
     }
 
     public function onOpen(SwooleServer $server, Request $request): void

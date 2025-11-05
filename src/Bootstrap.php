@@ -76,8 +76,8 @@ class Bootstrap
     {
         $this->connectionManager = new ConnectionManager();
         $this->rateLimiter = new RateLimiter();
-        $this->roomManager = new RoomManager();
         $this->playerManager = new PlayerManager($this->db);
+        $this->roomManager = new RoomManager($this->playerManager);
         $this->battleManager = new BattleManager();
         $this->tradeManager = new TradeManager();
         $this->partyManager = new PartyManager();

@@ -10,6 +10,12 @@ use Swoole\WebSocket\Server;
 class RoomManager
 {
     private array $rooms = []; // roomId => RoomState
+    private PlayerManager $playerManager;
+
+    public function __construct(PlayerManager $playerManager)
+    {
+        $this->playerManager = $playerManager;
+    }
 
     public function joinRoom(string $roomId, string $playerId, int $fd): void
     {
@@ -46,8 +52,19 @@ class RoomManager
             return ['players' => []];
         }
         
+        $players = [];
+        foreach (array_keys($this->rooms[$roomId]['players']) as $playerId) {
+            $playerData = $this->playerManager->loadPlayer($playerId);
+            $players[] = [
+                'playerId' => $playerId,
+                'username' => $playerData['username'] ?? 'Player_' . substr($playerId, 0, 8),
+                'position' => $playerData['position'] ?? ['tileX' => 0, 'tileY' => 0],
+                'facing' => $playerData['facing'] ?? 'down',
+            ];
+        }
+        
         return [
-            'players' => array_keys($this->rooms[$roomId]['players']),
+            'players' => $players,
         ];
     }
 
