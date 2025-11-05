@@ -1,0 +1,109 @@
+<?php
+
+namespace SwooleWS\Repositories;
+
+use SwooleWS\Database\Connection;
+use PDO;
+use PDOException;
+
+/**
+ * Repositorio para acceso a la tabla player_data
+ */
+class PlayerDataRepository
+{
+    private Connection $db;
+
+    public function __construct(Connection $db)
+    {
+        $this->db = $db;
+    }
+
+    /**
+     * Crear datos iniciales del jugador
+     */
+    public function createInitial(string $playerId, string $initialMap = 'pallet_town', int $tileX = 5, int $tileY = 5): bool
+    {
+        try {
+            $pdo = $this->db->getPdo();
+            $stmt = $pdo->prepare("
+                INSERT INTO player_data (
+                    player_id, current_map, tile_x, tile_y, 
+                    hp, max_hp, level, experience, facing
+                )
+                VALUES (
+                    :player_id, :current_map, :tile_x, :tile_y,
+                    :hp, :max_hp, :level, :experience, :facing
+                )
+            ");
+            
+            $initialHp = 100;
+            $initialMaxHp = 100;
+            
+            return $stmt->execute([
+                'player_id' => $playerId,
+                'current_map' => $initialMap,
+                'tile_x' => $tileX,
+                'tile_y' => $tileY,
+                'hp' => $initialHp,
+                'max_hp' => $initialMaxHp,
+                'level' => 1,
+                'experience' => 0,
+                'facing' => 'down'
+            ]);
+        } catch (PDOException $e) {
+            error_log("Error creating initial player data: " . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Obtener datos del jugador
+     */
+    public function findByPlayerId(string $playerId): ?array
+    {
+        try {
+            $pdo = $this->db->getPdo();
+            $stmt = $pdo->prepare("SELECT * FROM player_data WHERE player_id = :player_id LIMIT 1");
+            $stmt->execute(['player_id' => $playerId]);
+            $result = $stmt->fetch(PDO::FETCH_ASSOC);
+            return $result ?: null;
+        } catch (PDOException $e) {
+            error_log("Error finding player data: " . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Actualizar datos del jugador
+     */
+    public function update(string $playerId, array $data): bool
+    {
+        try {
+            $pdo = $this->db->getPdo();
+            
+            $allowedFields = ['current_map', 'tile_x', 'tile_y', 'hp', 'max_hp', 'level', 'experience', 'facing'];
+            $updates = [];
+            $params = ['player_id' => $playerId];
+            
+            foreach ($allowedFields as $field) {
+                if (isset($data[$field])) {
+                    $updates[] = "{$field} = :{$field}";
+                    $params[$field] = $data[$field];
+                }
+            }
+            
+            if (empty($updates)) {
+                return false;
+            }
+            
+            $sql = "UPDATE player_data SET " . implode(', ', $updates) . " WHERE player_id = :player_id";
+            $stmt = $pdo->prepare($sql);
+            
+            return $stmt->execute($params);
+        } catch (PDOException $e) {
+            error_log("Error updating player data: " . $e->getMessage());
+            return false;
+        }
+    }
+}
+

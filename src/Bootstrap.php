@@ -37,6 +37,7 @@ class Bootstrap
     private PartyManager $partyManager;
     private RateLimiter $rateLimiter;
     private MessageHandler $messageHandler;
+    private array $services;
     
     private RedisConnection $redis;
     private Connection $db;
@@ -54,10 +55,10 @@ class Bootstrap
         $this->initializeManagers();
         
         // Inicializar Services
-        $services = $this->initializeServices();
+        $this->services = $this->initializeServices();
         
         // Inicializar Handlers
-        $this->initializeHandlers($services);
+        $this->initializeHandlers($this->services);
         
         $this->logger->info("Bootstrap initialized successfully");
     }
@@ -138,6 +139,11 @@ class Bootstrap
     public function getMessageHandler(): MessageHandler
     {
         return $this->messageHandler;
+    }
+
+    public function getServices(): array
+    {
+        return $this->services;
     }
 }
 

@@ -22,6 +22,7 @@ class Server
     private RoomManager $roomManager;
     private PlayerManager $playerManager;
     private MessageHandler $messageHandler;
+    private Bootstrap $bootstrap;
     private Logger $logger;
     private string $host;
     private int $port;
@@ -35,15 +36,19 @@ class Server
         
         $this->logger = new Logger();
         
+        // Agregar listener HTTP en puerto 8080
+        $httpPort = (int)($_ENV['HTTP_PORT'] ?? 8080);
+        $this->server->addListener($this->host, $httpPort, SWOOLE_SOCK_TCP);
+        
         // Inicializar Bootstrap
-        $bootstrap = new Bootstrap();
-        $bootstrap->initialize();
+        $this->bootstrap = new Bootstrap();
+        $this->bootstrap->initialize();
         
         // Inicializar Managers
-        $this->connectionManager = $bootstrap->getConnectionManager();
-        $this->roomManager = $bootstrap->getRoomManager();
-        $this->playerManager = $bootstrap->getPlayerManager();
-        $this->messageHandler = $bootstrap->getMessageHandler();
+        $this->connectionManager = $this->bootstrap->getConnectionManager();
+        $this->roomManager = $this->bootstrap->getRoomManager();
+        $this->playerManager = $this->bootstrap->getPlayerManager();
+        $this->messageHandler = $this->bootstrap->getMessageHandler();
         
         $this->setupHandlers();
         $this->setupTimers();
@@ -53,6 +58,7 @@ class Server
     {
         $this->server->on('start', [$this, 'onStart']);
         $this->server->on('workerStart', [$this, 'onWorkerStart']);
+        $this->server->on('request', [$this, 'onRequest']); // Handler para HTTP
         $this->server->on('open', [$this, 'onOpen']);
         $this->server->on('message', [$this, 'onMessage']);
         $this->server->on('close', [$this, 'onClose']);
@@ -68,7 +74,9 @@ class Server
 
     public function onStart(SwooleServer $server): void
     {
-        $this->logger->info("Server started on {$this->host}:{$this->port}");
+        $httpPort = (int)($_ENV['HTTP_PORT'] ?? 8080);
+        $this->logger->info("Server started on {$this->host}:{$this->port} (WebSocket)");
+        $this->logger->info("HTTP server started on {$this->host}:{$httpPort} (REST API)");
     }
 
     public function onWorkerStart(SwooleServer $server, int $workerId): void
@@ -90,6 +98,198 @@ class Server
             Timer::tick($cleanupInterval, function () {
                 $this->connectionManager->cleanupDeadConnections($this->server);
             });
+        }
+    }
+
+    /**
+     * Handler para peticiones HTTP (REST API)
+     */
+    public function onRequest($request, $response): void
+    {
+        // Configurar headers CORS
+        $response->header('Content-Type', 'application/json');
+        $response->header('Access-Control-Allow-Origin', '*');
+        $response->header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+        $response->header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+        
+        // Manejar preflight OPTIONS
+        if ($request->server['request_method'] === 'OPTIONS') {
+            $response->status(200);
+            $response->end();
+            return;
+        }
+        
+        // Obtener ruta
+        $path = $request->server['request_uri'] ?? '/';
+        $path = parse_url($path, PHP_URL_PATH) ?? '/';
+        
+        // Enrutar a endpoints específicos
+        if (strpos($path, '/api/auth') === 0) {
+            // Endpoints de autenticación
+            $this->handleAuthRequest($request, $response, $path);
+            return;
+        }
+        
+        // Si es la raíz, mostrar información de la API
+        if ($path === '/' || $path === '/api') {
+            $response->status(200);
+            $response->end(json_encode([
+                'name' => 'SwooleWS API',
+                'version' => '1.0.0',
+                'status' => 'running',
+                'endpoints' => [
+                    '/api/auth/register' => 'POST - Register new player',
+                    '/api/auth/login' => 'POST - Login and get token',
+                    '/api/auth/logout' => 'POST - Logout (requires Authorization header)',
+                    '/api/player/profile' => 'GET - Get player profile (coming soon)',
+                ],
+                'websocket' => [
+                    'url' => 'ws://' . ($request->header['host'] ?? 'localhost') . ':9501',
+                    'note' => 'Connect to WebSocket server for game interactions'
+                ]
+            ], JSON_PRETTY_PRINT));
+            return;
+        }
+        
+        // 404 para rutas no encontradas
+        $response->status(404);
+        $response->end(json_encode([
+            'success' => false,
+            'message' => 'Endpoint not found'
+        ]));
+    }
+
+    /**
+     * Manejar peticiones de autenticación
+     */
+    private function handleAuthRequest($request, $response, string $path): void
+    {
+        // Obtener body JSON
+        $input = $request->rawContent();
+        $data = [];
+        
+        if (!empty($input)) {
+            $data = json_decode($input, true);
+            
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                $response->status(400);
+                $response->end(json_encode([
+                    'success' => false,
+                    'message' => 'Invalid JSON in request body'
+                ]));
+                return;
+            }
+        }
+        
+        try {
+            // Obtener servicios del bootstrap
+            $services = $this->bootstrap->getServices();
+            $authService = $services['auth'] ?? null;
+            
+            if (!$authService) {
+                throw new \RuntimeException('AuthService not available');
+            }
+            
+            // Enrutar según el path
+            if ($path === '/api/auth/register' || strpos($path, '/api/auth/register') === 0) {
+                // POST /api/auth/register
+                if ($request->server['request_method'] !== 'POST') {
+                    $response->status(405);
+                    $response->end(json_encode([
+                        'success' => false,
+                        'message' => 'Method not allowed. Use POST.'
+                    ]));
+                    return;
+                }
+                
+                $username = $data['username'] ?? '';
+                $password = $data['password'] ?? '';
+                $email = $data['email'] ?? null;
+
+                $result = $authService->register($username, $password, $email);
+                
+                if ($result['success']) {
+                    $response->status(201);
+                } else {
+                    $response->status(400);
+                }
+                
+                $response->end(json_encode($result));
+                
+            } elseif ($path === '/api/auth/login' || strpos($path, '/api/auth/login') === 0) {
+                // POST /api/auth/login
+                if ($request->server['request_method'] !== 'POST') {
+                    $response->status(405);
+                    $response->end(json_encode([
+                        'success' => false,
+                        'message' => 'Method not allowed. Use POST.'
+                    ]));
+                    return;
+                }
+                
+                $username = $data['username'] ?? '';
+                $password = $data['password'] ?? '';
+
+                $result = $authService->login($username, $password);
+                
+                if ($result['success']) {
+                    $response->status(200);
+                } else {
+                    $response->status(401);
+                }
+                
+                $response->end(json_encode($result));
+                
+            } elseif ($path === '/api/auth/logout' || strpos($path, '/api/auth/logout') === 0) {
+                // POST /api/auth/logout
+                if ($request->server['request_method'] !== 'POST') {
+                    $response->status(405);
+                    $response->end(json_encode([
+                        'success' => false,
+                        'message' => 'Method not allowed. Use POST.'
+                    ]));
+                    return;
+                }
+                
+                $authHeader = $request->header['authorization'] ?? '';
+                
+                // Extraer token del header "Authorization: Bearer <token>"
+                $token = null;
+                if (preg_match('/Bearer\s+(.*)$/i', $authHeader, $matches)) {
+                    $token = $matches[1];
+                } else {
+                    // También aceptar token en el body
+                    $token = $data['token'] ?? null;
+                }
+
+                if (empty($token)) {
+                    $response->status(401);
+                    $response->end(json_encode([
+                        'success' => false,
+                        'message' => 'Token is required'
+                    ]));
+                    return;
+                }
+
+                $result = $authService->logout($token);
+                $response->status(200);
+                $response->end(json_encode($result));
+                
+            } else {
+                $response->status(404);
+                $response->end(json_encode([
+                    'success' => false,
+                    'message' => 'Endpoint not found'
+                ]));
+            }
+            
+        } catch (\Exception $e) {
+            $this->logger->error("Error in auth endpoint: " . $e->getMessage());
+            $response->status(500);
+            $response->end(json_encode([
+                'success' => false,
+                'message' => 'Internal server error'
+            ]));
         }
     }
 
