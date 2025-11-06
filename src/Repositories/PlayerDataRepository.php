@@ -21,8 +21,16 @@ class PlayerDataRepository
     /**
      * Crear datos iniciales del jugador
      */
-    public function createInitial(string $playerId, string $initialMap = 'pallet_town', int $tileX = 5, int $tileY = 5): bool
+    public function createInitial(string $playerId, ?string $initialMap = null, ?int $tileX = null, ?int $tileY = null): bool
     {
+        // Si no se proporcionan valores, usar defaults de config
+        if ($initialMap === null || $tileX === null || $tileY === null) {
+            $mapConfig = require __DIR__ . '/../../config/maps.php';
+            $initialMap = $initialMap ?? $mapConfig['default_map'];
+            $tileX = $tileX ?? $mapConfig['default_spawn']['x'];
+            $tileY = $tileY ?? $mapConfig['default_spawn']['y'];
+        }
+        
         try {
             return $this->executeWithReconnect(function ($pdo) use ($playerId, $initialMap, $tileX, $tileY) {
                 $stmt = $pdo->prepare("

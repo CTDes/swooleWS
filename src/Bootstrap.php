@@ -19,9 +19,11 @@ use SwooleWS\Services\TiledMapParser;
 use SwooleWS\Services\InventoryService;
 use SwooleWS\Services\ExperienceService;
 use SwooleWS\Services\NotificationService;
+use SwooleWS\Services\MapTransitionService;
 use SwooleWS\Cache\RedisConnection;
 use SwooleWS\Cache\TokenBlacklist;
 use SwooleWS\Cache\RoomStateCache;
+use SwooleWS\Cache\MapTransitionCache;
 use SwooleWS\Database\Connection;
 use SwooleWS\Utils\Logger;
 
@@ -77,7 +79,12 @@ class Bootstrap
     {
         $this->connectionManager = new ConnectionManager();
         $this->rateLimiter = new RateLimiter();
-        $this->playerManager = new PlayerManager($this->db);
+        
+        // Inicializar servicios necesarios para managers
+        $tiledMapParser = new TiledMapParser();
+        $mapService = new MapService($tiledMapParser);
+        
+        $this->playerManager = new PlayerManager($this->db, $mapService);
         
         // Crear RoomStateCache para compartir estado entre workers
         $roomStateCache = new RoomStateCache($this->redis);
@@ -102,6 +109,16 @@ class Bootstrap
         $experienceService = new ExperienceService();
         $notificationService = new NotificationService();
         
+        // Servicio de transiciones de mapas
+        $transitionCache = new MapTransitionCache($this->redis);
+        $transitionService = new MapTransitionService(
+            $transitionCache,
+            $mapService,
+            $this->playerManager,
+            $this->roomManager,
+            $tiledMapParser
+        );
+        
         return [
             'auth' => $authService,
             'validation' => $validationService,
@@ -111,6 +128,7 @@ class Bootstrap
             'inventory' => $inventoryService,
             'experience' => $experienceService,
             'notification' => $notificationService,
+            'transition' => $transitionService,
         ];
     }
 

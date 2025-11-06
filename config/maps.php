@@ -4,10 +4,10 @@ return [
     'directory' => __DIR__ . '/../maps',
     'extension' => '.json',
     
-    'default_map' => 'route1_csv',
+    'default_map' => '3.1',
     'default_spawn' => [
-        'x' => 15,
-        'y' => 5,
+        'x' => 6,
+        'y' => 8,
     ],
     
     'map_properties' => [

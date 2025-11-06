@@ -150,6 +150,10 @@ class MessageHandler
         // Cargar estado del jugador
         $playerData = $this->playerManager->loadPlayer($playerId);
         
+        // Validar que el mapa del jugador existe
+        $this->playerManager->validatePlayerMap($playerId);
+        $playerData = $this->playerManager->loadPlayer($playerId); // Recargar después de validación
+        
         // Obtener workerId actual
         $workerId = $server->worker_id;
         
@@ -267,6 +271,18 @@ class MessageHandler
             return;
         }
         
+        // Verificar si la tile destino es un trigger de transición
+        $transitionService = $this->services['transition'] ?? null;
+        if ($transitionService) {
+            $trigger = $transitionService->getTriggerAtPosition($currentRoom, $tileX, $tileY);
+            
+            if ($trigger) {
+                // Activar transición de mapa
+                $transitionService->handleTransition($server, $fd, $playerId, $trigger);
+                return; // No enviar MOVE_CONFIRMED, se enviará MAP_CHANGED
+            }
+        }
+        
         // Actualizar posición
         $this->playerManager->updatePosition($playerId, $tileX, $tileY);
         
@@ -299,12 +315,12 @@ class MessageHandler
 
     private function handleChangeMap(Server $server, int $fd, string $playerId, array $payload): void
     {
-        // TODO: Implementar cambio de mapa
+        // Cambio de mapa manual deshabilitado - solo se permite mediante triggers
         $server->push($fd, json_encode([
             'type' => 'ERROR',
             'payload' => [
-                'code' => 'NOT_IMPLEMENTED',
-                'message' => 'Change map not implemented yet'
+                'code' => 'CHANGE_MAP_DISABLED',
+                'message' => 'Map changes are only allowed through transition triggers. Move to a transition tile to change maps.'
             ]
         ]));
     }

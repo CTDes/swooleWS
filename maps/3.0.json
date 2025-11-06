@@ -370,9 +370,76 @@
          "width":48,
          "x":0,
          "y":0
+        }, 
+        {
+         "draworder":"topdown",
+         "id":9,
+         "name":"Transitions",
+         "objects":[
+                {
+                 "gid":1948,
+                 "height":16,
+                 "id":1,
+                 "name":"",
+                 "properties":[
+                        {
+                         "name":"destinationMap",
+                         "type":"string",
+                         "value":"3.1"
+                        }, 
+                        {
+                         "name":"destinationTileID",
+                         "type":"string",
+                         "value":"north_b"
+                        }, 
+                        {
+                         "name":"tileID",
+                         "type":"string",
+                         "value":"south_b"
+                        }],
+                 "rotation":0,
+                 "type":"",
+                 "visible":true,
+                 "width":16,
+                 "x":400,
+                 "y":640
+                }, 
+                {
+                 "gid":1948,
+                 "height":16,
+                 "id":8,
+                 "name":"",
+                 "properties":[
+                        {
+                         "name":"destinationMap",
+                         "type":"string",
+                         "value":"3.1"
+                        }, 
+                        {
+                         "name":"destinationTileID",
+                         "type":"string",
+                         "value":"north_a"
+                        }, 
+                        {
+                         "name":"tileID",
+                         "type":"string",
+                         "value":"south_a"
+                        }],
+                 "rotation":0,
+                 "type":"",
+                 "visible":true,
+                 "width":16,
+                 "x":384,
+                 "y":640
+                }],
+         "opacity":1,
+         "type":"objectgroup",
+         "visible":true,
+         "x":0,
+         "y":0
         }],
- "nextlayerid":8,
- "nextobjectid":1,
+ "nextlayerid":10,
+ "nextobjectid":9,
  "orientation":"orthogonal",
  "properties":[
         {
@@ -437,7 +504,7 @@
         {
          "columns":8,
          "firstgid":1,
-         "image":"..\/Projects\/Resources\/POKEMONGREEN SERVER+CLIENT \/Client\/res\/maps\/Path0.png",
+         "image":"..\/..\/Projects\/Resources\/POKEMONGREEN SERVER+CLIENT \/Client\/res\/maps\/Path0.png",
          "imageheight":592,
          "imagewidth":128,
          "margin":0,
@@ -560,7 +627,7 @@
         {
          "columns":32,
          "firstgid":297,
-         "image":"..\/Projects\/Resources\/POKEMONGREEN SERVER+CLIENT \/Client\/res\/maps\/normal2.png",
+         "image":"..\/..\/Projects\/Resources\/POKEMONGREEN SERVER+CLIENT \/Client\/res\/maps\/normal2.png",
          "imageheight":512,
          "imagewidth":512,
          "margin":0,
@@ -573,7 +640,7 @@
         {
          "columns":8,
          "firstgid":1321,
-         "image":"..\/Projects\/Resources\/POKEMONGREEN SERVER+CLIENT \/Client\/res\/maps\/Buildings7.png",
+         "image":"..\/..\/Projects\/Resources\/POKEMONGREEN SERVER+CLIENT \/Client\/res\/maps\/Buildings7.png",
          "imageheight":705,
          "imagewidth":128,
          "margin":0,
@@ -587,13 +654,27 @@
         {
          "columns":10,
          "firstgid":1673,
-         "image":"..\/Projects\/Resources\/POKEMONGREEN SERVER+CLIENT \/Client\/res\/maps\/Cliffs01.png",
+         "image":"..\/..\/Projects\/Resources\/POKEMONGREEN SERVER+CLIENT \/Client\/res\/maps\/Cliffs01.png",
          "imageheight":368,
          "imagewidth":160,
          "margin":0,
          "name":"Cliffs01",
          "spacing":0,
          "tilecount":230,
+         "tileheight":16,
+         "tilewidth":16,
+         "transparentcolor":"#000000"
+        }, 
+        {
+         "columns":10,
+         "firstgid":1903,
+         "image":"..\/..\/Projects\/Resources\/POKEMONGREEN SERVER+CLIENT \/Client\/res\/maps\/Objects01.png",
+         "imageheight":750,
+         "imagewidth":160,
+         "margin":0,
+         "name":"Objects01",
+         "spacing":0,
+         "tilecount":460,
          "tileheight":16,
          "tilewidth":16,
          "transparentcolor":"#000000"
