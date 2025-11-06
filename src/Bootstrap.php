@@ -21,6 +21,7 @@ use SwooleWS\Services\ExperienceService;
 use SwooleWS\Services\NotificationService;
 use SwooleWS\Cache\RedisConnection;
 use SwooleWS\Cache\TokenBlacklist;
+use SwooleWS\Cache\RoomStateCache;
 use SwooleWS\Database\Connection;
 use SwooleWS\Utils\Logger;
 
@@ -77,7 +78,11 @@ class Bootstrap
         $this->connectionManager = new ConnectionManager();
         $this->rateLimiter = new RateLimiter();
         $this->playerManager = new PlayerManager($this->db);
-        $this->roomManager = new RoomManager($this->playerManager);
+        
+        // Crear RoomStateCache para compartir estado entre workers
+        $roomStateCache = new RoomStateCache($this->redis);
+        $this->roomManager = new RoomManager($this->playerManager, $roomStateCache);
+        
         $this->battleManager = new BattleManager();
         $this->tradeManager = new TradeManager();
         $this->partyManager = new PartyManager();

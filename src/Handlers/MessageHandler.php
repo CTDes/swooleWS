@@ -150,9 +150,12 @@ class MessageHandler
         // Cargar estado del jugador
         $playerData = $this->playerManager->loadPlayer($playerId);
         
+        // Obtener workerId actual
+        $workerId = $server->worker_id;
+        
         // Unir a sala
         $roomId = $playerData['roomId'];
-        $this->roomManager->joinRoom($roomId, $playerId, $fd);
+        $this->roomManager->joinRoom($roomId, $playerId, $fd, $workerId);
         
         // Enviar estado inicial
         $roomState = $this->roomManager->getRoomState($roomId);

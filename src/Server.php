@@ -64,6 +64,7 @@ class Server
         $this->server->on('close', [$this, 'onClose']);
         $this->server->on('task', [$this, 'onTask']);
         $this->server->on('finish', [$this, 'onFinish']);
+        $this->server->on('pipeMessage', [$this, 'onPipeMessage']); // Para comunicación entre workers
     }
 
     private function setupTimers(): void
@@ -786,7 +787,7 @@ class Server
                 $this->roomManager->broadcastToRoom($roomId, $fd, [
                     'type' => 'PLAYER_LEFT',
                     'payload' => ['playerId' => $playerId]
-                ]);
+                ], $server);
             }
             
             // Guardar estado
@@ -800,13 +801,60 @@ class Server
     {
         $this->logger->debug("Task #{$taskId} started in worker #{$workerId}");
         
-        // Procesar tareas asíncronas (persistencia, etc.)
-        // TODO: Implementar procesamiento de tareas
+        // Procesar diferentes tipos de tasks
+        if (is_array($data) && isset($data['type'])) {
+            switch ($data['type']) {
+                case 'broadcast_room':
+                    // Broadcast a una sala (se ejecuta en cada worker)
+                    if (isset($data['roomId'], $data['excludeFd'], $data['message'])) {
+                        $this->roomManager->processBroadcastTask(
+                            $data['roomId'],
+                            $data['excludeFd'],
+                            $data['message'],
+                            $server
+                        );
+                    }
+                    break;
+                
+                // Aquí se pueden agregar más tipos de tasks en el futuro
+                // case 'persist_player':
+                //     ...
+                //     break;
+            }
+        }
     }
 
     public function onFinish(SwooleServer $server, int $taskId, $data): void
     {
         $this->logger->debug("Task #{$taskId} finished");
+    }
+
+    /**
+     * Handler para mensajes entre workers (pipeMessage)
+     * Se ejecuta en cada worker cuando recibe un mensaje de otro worker
+     */
+    public function onPipeMessage(SwooleServer $server, int $srcWorkerId, $data): void
+    {
+        $this->logger->debug("Pipe message received from worker #{$srcWorkerId}");
+        
+        // Procesar diferentes tipos de mensajes
+        if (is_array($data) && isset($data['type'])) {
+            switch ($data['type']) {
+                case 'broadcast_room':
+                    // Broadcast a una sala (se ejecuta en cada worker)
+                    if (isset($data['roomId'], $data['excludeFd'], $data['message'])) {
+                        $this->roomManager->processBroadcastTask(
+                            $data['roomId'],
+                            $data['excludeFd'],
+                            $data['message'],
+                            $server
+                        );
+                    }
+                    break;
+                
+                // Aquí se pueden agregar más tipos de mensajes en el futuro
+            }
+        }
     }
 
     public function start(): void
