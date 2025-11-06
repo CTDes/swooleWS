@@ -86,6 +86,8 @@ SwooleWS/
 - [Especificación Técnica](./MULTIPLAYER_BACKEND_SPEC.md)
 - [Arquitectura e Implementación](./ARCHITECTURE_AND_IMPLEMENTATION.md)
 - [Guía de Testing](./TESTING.md)
+- [Sistema de Transiciones de Mapas](./MAP_TRANSITION_TRIGGERS_SPEC.md)
+- [Guía de Integración Phaser](./PHASER_MAP_TRANSITIONS.md)
 
 ## 🧪 Testing
 
@@ -108,6 +110,31 @@ docker-compose exec app composer test:coverage
 ### Estructura de mapa Tiled
 
 Ver [ARCHITECTURE_AND_IMPLEMENTATION.md](./ARCHITECTURE_AND_IMPLEMENTATION.md) para detalles sobre el formato esperado.
+
+### Generar transiciones de mapas
+
+El sistema de transiciones de mapas utiliza triggers definidos en una layer "Transitions" en Tiled. Después de agregar o modificar mapas con triggers, debes ejecutar el script de generación:
+
+```bash
+# Procesar todos los mapas
+docker-compose exec app php scripts/generate-map-transitions.php
+
+# Regenerar todo (forzar actualización)
+docker-compose exec app php scripts/generate-map-transitions.php --force
+
+# Procesar solo un mapa específico
+docker-compose exec app php scripts/generate-map-transitions.php --map=3.0
+```
+
+**Requisitos para triggers de transición:**
+- Layer de tipo "objectgroup" con nombre "Transitions"
+- Cada objeto debe tener las propiedades:
+  - `destinationMap`: ID del mapa destino
+  - `destinationTileID`: ID del trigger destino (para bidireccionalidad)
+  - `tileID`: ID único del trigger en el mapa actual
+- Máximo 4 triggers por mapa
+
+El script valida todos los triggers y falla si encuentra errores. Ver [MAP_TRANSITION_TRIGGERS_SPEC.md](./MAP_TRANSITION_TRIGGERS_SPEC.md) para más detalles.
 
 ## 🔧 Configuración
 
