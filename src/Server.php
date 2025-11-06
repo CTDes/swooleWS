@@ -136,6 +136,12 @@ class Server
             return;
         }
         
+        if (strpos($path, '/assets/tiles/') === 0) {
+            // Servir assets estáticos (tilesets)
+            $this->handleAssetsRequest($request, $response, $path);
+            return;
+        }
+        
         // Si es la raíz, mostrar información de la API
         if ($path === '/' || $path === '/api') {
             $response->status(200);
@@ -422,8 +428,11 @@ class Server
                     return;
                 }
                 
+                // Normalizar rutas de tilesets antes de servir
+                $map = $this->normalizeMapTilesetPaths($map);
+                
                 $response->status(200);
-                $response->end($mapJson);
+                $response->end(json_encode($map));
                 
             } else {
                 $response->status(404);
@@ -503,6 +512,201 @@ class Server
         }
         
         return null;
+    }
+
+    /**
+     * Normalizar rutas de tilesets en el JSON del mapa
+     * Convierte rutas relativas o absolutas incorrectas a /assets/tiles/...
+     */
+    private function normalizeMapTilesetPaths(array $map): array
+    {
+        if (!isset($map['tilesets']) || !is_array($map['tilesets'])) {
+            return $map;
+        }
+        
+        foreach ($map['tilesets'] as &$tileset) {
+            // Normalizar imagen embebida
+            if (isset($tileset['image'])) {
+                $imagePath = $tileset['image'];
+                $filename = basename($imagePath);
+                // Extraer solo el nombre del archivo y convertir a /assets/tiles/
+                $tileset['image'] = '/assets/tiles/' . $filename;
+            }
+            
+            // Normalizar source (TSX externo)
+            if (isset($tileset['source'])) {
+                $sourcePath = $tileset['source'];
+                $filename = basename($sourcePath);
+                // Extraer solo el nombre del archivo y convertir a /assets/tiles/
+                $tileset['source'] = '/assets/tiles/' . $filename;
+            }
+        }
+        
+        return $map;
+    }
+
+    /**
+     * Servir assets estáticos (tilesets: PNG, TSX)
+     */
+    private function handleAssetsRequest($request, $response, string $path): void
+    {
+        // Solo aceptar GET
+        if ($request->server['request_method'] !== 'GET') {
+            $response->status(405);
+            $response->end(json_encode([
+                'error' => 'Method not allowed',
+                'message' => 'Only GET method is allowed'
+            ]));
+            return;
+        }
+
+        try {
+            // Autenticar request
+            $authHeader = $request->header['authorization'] ?? '';
+            $token = null;
+            
+            if (preg_match('/Bearer\s+(.*)$/i', $authHeader, $matches)) {
+                $token = $matches[1];
+            }
+            
+            if (empty($token)) {
+                $response->status(401);
+                $response->end(json_encode([
+                    'error' => 'Unauthorized',
+                    'message' => 'Invalid or missing authentication token'
+                ]));
+                return;
+            }
+            
+            // Validar token
+            $services = $this->bootstrap->getServices();
+            $authService = $services['auth'] ?? null;
+            
+            if (!$authService) {
+                throw new \RuntimeException('AuthService not available');
+            }
+            
+            $playerId = $authService->validateToken($token);
+            
+            if (!$playerId) {
+                $response->status(401);
+                $response->end(json_encode([
+                    'error' => 'Unauthorized',
+                    'message' => 'Invalid or expired token'
+                ]));
+                return;
+            }
+            
+            // Extraer nombre del archivo de la ruta /assets/tiles/filename
+            if (!preg_match('#^/assets/tiles/(.+)$#', $path, $matches)) {
+                $response->status(400);
+                $response->end(json_encode([
+                    'error' => 'Invalid path',
+                    'message' => 'Invalid asset path format'
+                ]));
+                return;
+            }
+            
+            $filename = $matches[1];
+            // Prevenir path traversal
+            if (strpos($filename, '..') !== false || strpos($filename, '/') !== false) {
+                $response->status(400);
+                $response->end(json_encode([
+                    'error' => 'Invalid path',
+                    'message' => 'Path traversal not allowed'
+                ]));
+                return;
+            }
+            
+            // Construir ruta al archivo
+            $baseDir = dirname(__DIR__);
+            $assetsDir = $baseDir . '/assets/tiles/';
+            $filePath = $assetsDir . $filename;
+            
+            if (!file_exists($filePath) || !is_file($filePath)) {
+                $response->status(404);
+                $response->end(json_encode([
+                    'error' => 'Asset not found',
+                    'message' => "Asset '{$filename}' does not exist"
+                ]));
+                return;
+            }
+            
+            // Determinar tipo MIME
+            $mimeType = $this->getMimeType($filePath);
+            
+            // Configurar headers
+            $response->header('Content-Type', $mimeType);
+            $response->header('Cache-Control', 'public, max-age=3600');
+            
+            // Leer y servir el archivo
+            $content = file_get_contents($filePath);
+            
+            // Si es TSX, normalizar rutas de imágenes
+            if (pathinfo($filename, PATHINFO_EXTENSION) === 'tsx') {
+                $content = $this->normalizeTsxImagePaths($content);
+            }
+            
+            $response->status(200);
+            $response->end($content);
+            
+        } catch (\Exception $e) {
+            $this->logger->error("Error in assets endpoint: " . $e->getMessage());
+            $response->status(500);
+            $response->end(json_encode([
+                'error' => 'Internal server error',
+                'message' => 'An error occurred while processing the request'
+            ]));
+        }
+    }
+
+    /**
+     * Obtener tipo MIME basado en extensión del archivo
+     */
+    private function getMimeType(string $filePath): string
+    {
+        $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        
+        $mimeTypes = [
+            'png' => 'image/png',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'gif' => 'image/gif',
+            'tsx' => 'text/xml',
+            'xml' => 'text/xml',
+            'json' => 'application/json',
+        ];
+        
+        return $mimeTypes[$extension] ?? 'application/octet-stream';
+    }
+
+    /**
+     * Normalizar rutas de imágenes en archivos TSX
+     */
+    private function normalizeTsxImagePaths(string $tsxContent): string
+    {
+        // Buscar atributos source en elementos <image>
+        // Ejemplo: <image source="Path0.png" ... />
+        $pattern = '/<image\s+([^>]*source=["\'])([^"\']+)(["\'][^>]*)/i';
+        
+        return preg_replace_callback($pattern, function ($matches) {
+            $before = $matches[1];
+            $imagePath = $matches[2];
+            $after = $matches[3];
+            
+            // Extraer solo el nombre del archivo
+            $filename = basename($imagePath);
+            
+            // Si ya empieza con /assets/tiles/, dejarlo como está
+            if (strpos($imagePath, '/assets/tiles/') === 0) {
+                return $matches[0];
+            }
+            
+            // Convertir a /assets/tiles/filename
+            $normalizedPath = '/assets/tiles/' . $filename;
+            
+            return $before . $normalizedPath . $after;
+        }, $tsxContent);
     }
 
     public function onOpen(SwooleServer $server, Request $request): void

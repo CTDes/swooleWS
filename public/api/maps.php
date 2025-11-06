@@ -78,6 +78,34 @@ function getMapVersion(string $mapPath): string
     return $map['version'] ?? '1.0.0';
 }
 
+// Normalizar rutas de tilesets en el JSON del mapa
+function normalizeMapTilesetPaths(array $map): array
+{
+    if (!isset($map['tilesets']) || !is_array($map['tilesets'])) {
+        return $map;
+    }
+    
+    foreach ($map['tilesets'] as &$tileset) {
+        // Normalizar imagen embebida
+        if (isset($tileset['image'])) {
+            $imagePath = $tileset['image'];
+            $filename = basename($imagePath);
+            // Extraer solo el nombre del archivo y convertir a /assets/tiles/
+            $tileset['image'] = '/assets/tiles/' . $filename;
+        }
+        
+        // Normalizar source (TSX externo)
+        if (isset($tileset['source'])) {
+            $sourcePath = $tileset['source'];
+            $filename = basename($sourcePath);
+            // Extraer solo el nombre del archivo y convertir a /assets/tiles/
+            $tileset['source'] = '/assets/tiles/' . $filename;
+        }
+    }
+    
+    return $map;
+}
+
 // Buscar archivo de mapa (intenta con y sin sufijo)
 function findMapFile(string $baseName): ?string
 {
@@ -211,8 +239,11 @@ try {
             exit;
         }
         
+        // Normalizar rutas de tilesets antes de servir
+        $map = normalizeMapTilesetPaths($map);
+        
         http_response_code(200);
-        echo $mapJson;
+        echo json_encode($map);
         
     } else {
         http_response_code(404);

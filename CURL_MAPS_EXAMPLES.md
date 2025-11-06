@@ -260,6 +260,80 @@ echo "✅ Pruebas completadas"
 
 ---
 
+## 📦 Probar Assets Estáticos (Tilesets)
+
+### GET /assets/tiles/{filename}
+
+Descargar archivos PNG o TSX de tilesets.
+
+**Ejemplo: Descargar imagen PNG**
+```bash
+curl --location 'http://localhost:8080/assets/tiles/Path0.png' \
+--header 'Authorization: Bearer YOUR_TOKEN' \
+--output Path0.png
+```
+
+**Ejemplo: Descargar archivo TSX**
+```bash
+curl --location 'http://localhost:8080/assets/tiles/Path0.tsx' \
+--header 'Authorization: Bearer YOUR_TOKEN'
+```
+
+**Con token en variable:**
+```bash
+TOKEN="tu-token-jwt-aqui"
+
+# Descargar PNG
+curl --location "http://localhost:8080/assets/tiles/Path0.png" \
+--header "Authorization: Bearer $TOKEN" \
+--output Path0.png
+
+# Descargar TSX
+curl --location "http://localhost:8080/assets/tiles/Path0.tsx" \
+--header "Authorization: Bearer $TOKEN"
+
+# Listar otros assets disponibles
+curl --location "http://localhost:8080/assets/tiles/Buildings1.png" \
+--header "Authorization: Bearer $TOKEN" \
+--output Buildings1.png
+```
+
+**Verificar que el contenido es correcto:**
+```bash
+# Para PNG, verificar que es una imagen válida
+file Path0.png
+# Debería mostrar: Path0.png: PNG image data, ...
+
+# Para TSX, ver el contenido XML
+curl --location "http://localhost:8080/assets/tiles/Path0.tsx" \
+--header "Authorization: Bearer $TOKEN" | head -20
+```
+
+**Respuesta esperada para PNG:**
+- Status: 200 OK
+- Content-Type: image/png
+- Body: Contenido binario de la imagen
+
+**Respuesta esperada para TSX:**
+- Status: 200 OK
+- Content-Type: text/xml
+- Body: XML con rutas normalizadas a `/assets/tiles/...`
+
+**Error 401 (sin token):**
+```bash
+curl --location 'http://localhost:8080/assets/tiles/Path0.png'
+# Respuesta: {"error":"Unauthorized","message":"Invalid or missing authentication token"}
+```
+
+**Error 404 (archivo no existe):**
+```bash
+curl --location 'http://localhost:8080/assets/tiles/archivo_inexistente.png' \
+--header 'Authorization: Bearer YOUR_TOKEN'
+# Respuesta: {"error":"Asset not found","message":"Asset 'archivo_inexistente.png' does not exist"}
+```
+
+---
+
 ## 🧪 Para Postman
 
 ### Configurar Variables de Entorno

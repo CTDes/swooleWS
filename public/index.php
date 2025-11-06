@@ -30,6 +30,12 @@ if (strpos($path, '/api/maps') === 0) {
     exit;
 }
 
+if (strpos($path, '/assets/tiles/') === 0) {
+    // Servir assets estáticos (tilesets)
+    require_once __DIR__ . '/api/assets.php';
+    exit;
+}
+
 // Si es la raíz, mostrar información de la API
 if ($path === '/' || $path === '/api') {
     header('Content-Type: application/json');

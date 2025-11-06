@@ -11,7 +11,7 @@ use PDOException;
  */
 class PlayerDataRepository
 {
-    private Connection $db;
+    use DatabaseRepositoryTrait;
 
     public function __construct(Connection $db)
     {
@@ -24,32 +24,33 @@ class PlayerDataRepository
     public function createInitial(string $playerId, string $initialMap = 'pallet_town', int $tileX = 5, int $tileY = 5): bool
     {
         try {
-            $pdo = $this->db->getPdo();
-            $stmt = $pdo->prepare("
-                INSERT INTO player_data (
-                    player_id, current_map, tile_x, tile_y, 
-                    hp, max_hp, level, experience, facing
-                )
-                VALUES (
-                    :player_id, :current_map, :tile_x, :tile_y,
-                    :hp, :max_hp, :level, :experience, :facing
-                )
-            ");
-            
-            $initialHp = 100;
-            $initialMaxHp = 100;
-            
-            return $stmt->execute([
-                'player_id' => $playerId,
-                'current_map' => $initialMap,
-                'tile_x' => $tileX,
-                'tile_y' => $tileY,
-                'hp' => $initialHp,
-                'max_hp' => $initialMaxHp,
-                'level' => 1,
-                'experience' => 0,
-                'facing' => 'down'
-            ]);
+            return $this->executeWithReconnect(function ($pdo) use ($playerId, $initialMap, $tileX, $tileY) {
+                $stmt = $pdo->prepare("
+                    INSERT INTO player_data (
+                        player_id, current_map, tile_x, tile_y, 
+                        hp, max_hp, level, experience, facing
+                    )
+                    VALUES (
+                        :player_id, :current_map, :tile_x, :tile_y,
+                        :hp, :max_hp, :level, :experience, :facing
+                    )
+                ");
+                
+                $initialHp = 100;
+                $initialMaxHp = 100;
+                
+                return $stmt->execute([
+                    'player_id' => $playerId,
+                    'current_map' => $initialMap,
+                    'tile_x' => $tileX,
+                    'tile_y' => $tileY,
+                    'hp' => $initialHp,
+                    'max_hp' => $initialMaxHp,
+                    'level' => 1,
+                    'experience' => 0,
+                    'facing' => 'down'
+                ]);
+            });
         } catch (PDOException $e) {
             error_log("Error creating initial player data: " . $e->getMessage());
             return false;
@@ -62,11 +63,12 @@ class PlayerDataRepository
     public function findByPlayerId(string $playerId): ?array
     {
         try {
-            $pdo = $this->db->getPdo();
-            $stmt = $pdo->prepare("SELECT * FROM player_data WHERE player_id = :player_id LIMIT 1");
-            $stmt->execute(['player_id' => $playerId]);
-            $result = $stmt->fetch(PDO::FETCH_ASSOC);
-            return $result ?: null;
+            return $this->executeWithReconnect(function ($pdo) use ($playerId) {
+                $stmt = $pdo->prepare("SELECT * FROM player_data WHERE player_id = :player_id LIMIT 1");
+                $stmt->execute(['player_id' => $playerId]);
+                $result = $stmt->fetch(PDO::FETCH_ASSOC);
+                return $result ?: null;
+            });
         } catch (PDOException $e) {
             error_log("Error finding player data: " . $e->getMessage());
             return null;
@@ -79,27 +81,27 @@ class PlayerDataRepository
     public function update(string $playerId, array $data): bool
     {
         try {
-            $pdo = $this->db->getPdo();
-            
-            $allowedFields = ['current_map', 'tile_x', 'tile_y', 'hp', 'max_hp', 'level', 'experience', 'facing'];
-            $updates = [];
-            $params = ['player_id' => $playerId];
-            
-            foreach ($allowedFields as $field) {
-                if (isset($data[$field])) {
-                    $updates[] = "{$field} = :{$field}";
-                    $params[$field] = $data[$field];
+            return $this->executeWithReconnect(function ($pdo) use ($playerId, $data) {
+                $allowedFields = ['current_map', 'tile_x', 'tile_y', 'hp', 'max_hp', 'level', 'experience', 'facing'];
+                $updates = [];
+                $params = ['player_id' => $playerId];
+                
+                foreach ($allowedFields as $field) {
+                    if (isset($data[$field])) {
+                        $updates[] = "{$field} = :{$field}";
+                        $params[$field] = $data[$field];
+                    }
                 }
-            }
-            
-            if (empty($updates)) {
-                return false;
-            }
-            
-            $sql = "UPDATE player_data SET " . implode(', ', $updates) . " WHERE player_id = :player_id";
-            $stmt = $pdo->prepare($sql);
-            
-            return $stmt->execute($params);
+                
+                if (empty($updates)) {
+                    return false;
+                }
+                
+                $sql = "UPDATE player_data SET " . implode(', ', $updates) . " WHERE player_id = :player_id";
+                $stmt = $pdo->prepare($sql);
+                
+                return $stmt->execute($params);
+            });
         } catch (PDOException $e) {
             error_log("Error updating player data: " . $e->getMessage());
             return false;

@@ -11,7 +11,7 @@ use PDOException;
  */
 class PlayerRepository
 {
-    private Connection $db;
+    use DatabaseRepositoryTrait;
 
     public function __construct(Connection $db)
     {
@@ -24,11 +24,12 @@ class PlayerRepository
     public function findByUsername(string $username): ?array
     {
         try {
-            $pdo = $this->db->getPdo();
-            $stmt = $pdo->prepare("SELECT * FROM players WHERE username = :username LIMIT 1");
-            $stmt->execute(['username' => $username]);
-            $result = $stmt->fetch(PDO::FETCH_ASSOC);
-            return $result ?: null;
+            return $this->executeWithReconnect(function ($pdo) use ($username) {
+                $stmt = $pdo->prepare("SELECT * FROM players WHERE username = :username LIMIT 1");
+                $stmt->execute(['username' => $username]);
+                $result = $stmt->fetch(PDO::FETCH_ASSOC);
+                return $result ?: null;
+            });
         } catch (PDOException $e) {
             error_log("Error finding player by username: " . $e->getMessage());
             return null;
@@ -41,11 +42,12 @@ class PlayerRepository
     public function findByEmail(string $email): ?array
     {
         try {
-            $pdo = $this->db->getPdo();
-            $stmt = $pdo->prepare("SELECT * FROM players WHERE email = :email LIMIT 1");
-            $stmt->execute(['email' => $email]);
-            $result = $stmt->fetch(PDO::FETCH_ASSOC);
-            return $result ?: null;
+            return $this->executeWithReconnect(function ($pdo) use ($email) {
+                $stmt = $pdo->prepare("SELECT * FROM players WHERE email = :email LIMIT 1");
+                $stmt->execute(['email' => $email]);
+                $result = $stmt->fetch(PDO::FETCH_ASSOC);
+                return $result ?: null;
+            });
         } catch (PDOException $e) {
             error_log("Error finding player by email: " . $e->getMessage());
             return null;
@@ -58,11 +60,12 @@ class PlayerRepository
     public function findById(string $id): ?array
     {
         try {
-            $pdo = $this->db->getPdo();
-            $stmt = $pdo->prepare("SELECT * FROM players WHERE id = :id LIMIT 1");
-            $stmt->execute(['id' => $id]);
-            $result = $stmt->fetch(PDO::FETCH_ASSOC);
-            return $result ?: null;
+            return $this->executeWithReconnect(function ($pdo) use ($id) {
+                $stmt = $pdo->prepare("SELECT * FROM players WHERE id = :id LIMIT 1");
+                $stmt->execute(['id' => $id]);
+                $result = $stmt->fetch(PDO::FETCH_ASSOC);
+                return $result ?: null;
+            });
         } catch (PDOException $e) {
             error_log("Error finding player by id: " . $e->getMessage());
             return null;
@@ -75,18 +78,19 @@ class PlayerRepository
     public function create(string $id, string $username, string $passwordHash, ?string $email = null): bool
     {
         try {
-            $pdo = $this->db->getPdo();
-            $stmt = $pdo->prepare("
-                INSERT INTO players (id, username, password_hash, email)
-                VALUES (:id, :username, :password_hash, :email)
-            ");
-            
-            return $stmt->execute([
-                'id' => $id,
-                'username' => $username,
-                'password_hash' => $passwordHash,
-                'email' => $email
-            ]);
+            return $this->executeWithReconnect(function ($pdo) use ($id, $username, $passwordHash, $email) {
+                $stmt = $pdo->prepare("
+                    INSERT INTO players (id, username, password_hash, email)
+                    VALUES (:id, :username, :password_hash, :email)
+                ");
+                
+                return $stmt->execute([
+                    'id' => $id,
+                    'username' => $username,
+                    'password_hash' => $passwordHash,
+                    'email' => $email
+                ]);
+            });
         } catch (PDOException $e) {
             error_log("Error creating player: " . $e->getMessage());
             return false;

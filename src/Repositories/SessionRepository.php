@@ -11,7 +11,7 @@ use PDOException;
  */
 class SessionRepository
 {
-    private Connection $db;
+    use DatabaseRepositoryTrait;
 
     public function __construct(Connection $db)
     {
@@ -24,18 +24,19 @@ class SessionRepository
     public function create(string $sessionId, string $playerId, string $token, int $expiresAt): bool
     {
         try {
-            $pdo = $this->db->getPdo();
-            $stmt = $pdo->prepare("
-                INSERT INTO player_sessions (id, player_id, token, expires_at)
-                VALUES (:id, :player_id, :token, FROM_UNIXTIME(:expires_at))
-            ");
-            
-            return $stmt->execute([
-                'id' => $sessionId,
-                'player_id' => $playerId,
-                'token' => $token,
-                'expires_at' => $expiresAt
-            ]);
+            return $this->executeWithReconnect(function ($pdo) use ($sessionId, $playerId, $token, $expiresAt) {
+                $stmt = $pdo->prepare("
+                    INSERT INTO player_sessions (id, player_id, token, expires_at)
+                    VALUES (:id, :player_id, :token, FROM_UNIXTIME(:expires_at))
+                ");
+                
+                return $stmt->execute([
+                    'id' => $sessionId,
+                    'player_id' => $playerId,
+                    'token' => $token,
+                    'expires_at' => $expiresAt
+                ]);
+            });
         } catch (PDOException $e) {
             error_log("Error creating session: " . $e->getMessage());
             return false;
@@ -48,11 +49,12 @@ class SessionRepository
     public function findByToken(string $token): ?array
     {
         try {
-            $pdo = $this->db->getPdo();
-            $stmt = $pdo->prepare("SELECT * FROM player_sessions WHERE token = :token LIMIT 1");
-            $stmt->execute(['token' => $token]);
-            $result = $stmt->fetch(PDO::FETCH_ASSOC);
-            return $result ?: null;
+            return $this->executeWithReconnect(function ($pdo) use ($token) {
+                $stmt = $pdo->prepare("SELECT * FROM player_sessions WHERE token = :token LIMIT 1");
+                $stmt->execute(['token' => $token]);
+                $result = $stmt->fetch(PDO::FETCH_ASSOC);
+                return $result ?: null;
+            });
         } catch (PDOException $e) {
             error_log("Error finding session by token: " . $e->getMessage());
             return null;
@@ -81,15 +83,16 @@ class SessionRepository
     public function getActiveSessionsByPlayerId(string $playerId): array
     {
         try {
-            $pdo = $this->db->getPdo();
-            $stmt = $pdo->prepare("
-                SELECT * FROM player_sessions 
-                WHERE player_id = :player_id 
-                AND expires_at > NOW()
-                ORDER BY created_at DESC
-            ");
-            $stmt->execute(['player_id' => $playerId]);
-            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+            return $this->executeWithReconnect(function ($pdo) use ($playerId) {
+                $stmt = $pdo->prepare("
+                    SELECT * FROM player_sessions 
+                    WHERE player_id = :player_id 
+                    AND expires_at > NOW()
+                    ORDER BY created_at DESC
+                ");
+                $stmt->execute(['player_id' => $playerId]);
+                return $stmt->fetchAll(PDO::FETCH_ASSOC);
+            });
         } catch (PDOException $e) {
             error_log("Error getting active sessions: " . $e->getMessage());
             return [];
