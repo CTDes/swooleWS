@@ -166,13 +166,96 @@ Si no recibes encuentros:
 - Revisa los logs del servidor para ver si hay errores
 - Las probabilidades pueden ser bajas - prueba moviéndote muchas veces
 
+## 🏁 Finalización de Batalla
+
+### Evento: `BATTLE_ENDED`
+
+Cuando una batalla termina (ya sea por victoria, derrota, o huida), el servidor envía el evento `BATTLE_ENDED`:
+
+```json
+{
+  "type": "BATTLE_ENDED",
+  "payload": {
+    "battleId": "battle_67890abcdef12345",
+    "winner": "player",  // "player" | "enemy" | "fled"
+    "experienceGained": 50,
+    "playerStats": {
+      "hp": 85,
+      "maxHp": 100,
+      "level": 1,
+      "experience": 50
+    }
+  }
+}
+```
+
+### Campos del Payload
+
+- **`battleId`** (string): ID de la batalla que terminó (debe coincidir con el `battleId` del `ENCOUNTER_TRIGGERED`)
+- **`winner`** (string): Quién ganó la batalla
+  - `"player"`: El jugador ganó
+  - `"enemy"`: El enemigo ganó (jugador perdió)
+  - `"fled"`: El jugador huyó
+- **`experienceGained`** (number): Experiencia ganada (solo si el jugador ganó)
+- **`playerStats`** (object): Stats actualizados del jugador después de la batalla
+  - `hp`: HP actual
+  - `maxHp`: HP máximo
+  - `level`: Nivel actual
+  - `experience`: Experiencia total acumulada
+
+### Qué Hacer Cuando Recibes `BATTLE_ENDED`
+
+1. **Cerrar la escena de batalla** (`BattleScene`)
+2. **Actualizar stats del jugador** con los valores de `playerStats`
+3. **Mostrar resultado** (victoria/derrota/huida)
+4. **Si ganó**: Mostrar experiencia ganada
+5. **Reactivar movimiento del jugador** (unfreeze world, permitir input)
+6. **NO notificar al servidor** - el servidor ya sabe que la batalla terminó
+
+### Ejemplo de Implementación
+
+```javascript
+function handleBattleEnded(payload) {
+  // 1. Cerrar escena de batalla
+  scene.transition('WorldScene');
+  
+  // 2. Actualizar stats del jugador
+  player.hp = payload.playerStats.hp;
+  player.maxHp = payload.playerStats.maxHp;
+  player.level = payload.playerStats.level;
+  player.experience = payload.playerStats.experience;
+  
+  // 3. Mostrar resultado
+  if (payload.winner === 'player') {
+    showVictoryMessage(`Ganaste! +${payload.experienceGained} EXP`);
+  } else if (payload.winner === 'enemy') {
+    showDefeatMessage('Has perdido la batalla');
+  } else if (payload.winner === 'fled') {
+    showMessage('Has huido de la batalla');
+  }
+  
+  // 4. Reactivar movimiento
+  world.unfreeze();
+  world.encounterActive = false;
+  
+  // 5. El jugador puede moverse de nuevo
+  enablePlayerInput();
+}
+```
+
+### ⚠️ Importante
+
+- **NO necesitas notificar al servidor** cuando sales de la batalla. El servidor ya sabe que la batalla terminó porque él mismo la procesó.
+- El servidor **siempre** envía `BATTLE_ENDED` cuando una batalla termina, independientemente de cómo termine.
+- El jugador **NO puede moverse** hasta que recibas `BATTLE_ENDED` y reactives el input.
+- Si el jugador cierra la conexión durante una batalla, el servidor la terminará automáticamente.
+
 ## 📝 Próximos Pasos (Futuro)
 
-Una vez implementes el manejo de `ENCOUNTER_TRIGGERED`, el siguiente paso será:
+Una vez implementes el manejo de `ENCOUNTER_TRIGGERED` y `BATTLE_ENDED`, el siguiente paso será:
 
-1. **Sistema de Batallas**: El servidor enviará más eventos relacionados con batallas
-2. **Acciones de Batalla**: El cliente enviará acciones como `BATTLE_ACTION` con movimientos
-3. **Resultados de Batalla**: El servidor enviará resultados, experiencia ganada, etc.
+1. **Acciones de Batalla**: El cliente enviará acciones como `BATTLE_ACTION` con movimientos
+2. **Actualizaciones de Batalla**: El servidor enviará `BATTLE_UPDATE` con el estado de cada turno
 
 ## ❓ Preguntas Frecuentes
 
@@ -187,6 +270,12 @@ R: No en esta fase. Una vez que recibes `ENCOUNTER_TRIGGERED`, debes iniciar la 
 
 **P: ¿Los encuentros ocurren en todas las tiles?**  
 R: Sí, si el mapa tiene zona de encuentro configurada, cualquier movimiento puede generar un encuentro (basado en probabilidad).
+
+**P: ¿El servidor enviará algún evento cuando la batalla termine?**  
+R: Sí, el servidor envía `BATTLE_ENDED` cuando la batalla termina (victoria, derrota o huida). No necesitas notificar al servidor cuando sales de la batalla.
+
+**P: ¿Debo notificar al servidor cuando el jugador sale de la batalla?**  
+R: No. El servidor ya sabe que la batalla terminó porque él mismo la procesó. Solo necesitas manejar el evento `BATTLE_ENDED` que el servidor te envía.
 
 ## 📞 Contacto
 

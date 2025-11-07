@@ -301,6 +301,9 @@ function handleServerMessage(message) {
     case 'ENCOUNTER_TRIGGERED':
       handleEncounterTriggered(message.payload);
       break;
+    case 'BATTLE_ENDED':
+      handleBattleEnded(message.payload);
+      break;
     case 'PLAYER_JOINED':
       handlePlayerJoined(message.payload);
       break;
@@ -437,7 +440,50 @@ function handleServerMessage(message) {
 
 ---
 
-### 5. PLAYER_JOINED
+### 5. BATTLE_ENDED
+
+**Cuándo recibir:** Cuando una batalla termina (victoria, derrota o huida)
+
+```json
+{
+  "type": "BATTLE_ENDED",
+  "payload": {
+    "battleId": "battle_67890abcdef12345",
+    "winner": "player",
+    "experienceGained": 50,
+    "playerStats": {
+      "hp": 85,
+      "maxHp": 100,
+      "level": 1,
+      "experience": 50
+    }
+  }
+}
+```
+
+**Campos:**
+- `battleId` (string): ID de la batalla que terminó
+- `winner` (string): `"player"` | `"enemy"` | `"fled"`
+- `experienceGained` (number): Experiencia ganada (solo si ganó)
+- `playerStats` (object): Stats actualizados del jugador
+
+**Acciones:**
+1. **Cerrar escena de batalla** y volver al mundo
+2. **Actualizar stats del jugador** con `playerStats`
+3. **Mostrar resultado** (victoria/derrota/huida)
+4. **Reactivar movimiento** (`world.unfreeze()`, `world.encounterActive = false`)
+5. **NO notificar al servidor** - el servidor ya sabe que terminó
+
+**⚠️ IMPORTANTE:**
+- El servidor **siempre** envía este evento cuando una batalla termina
+- **NO necesitas notificar al servidor** cuando sales de la batalla
+- El jugador **NO puede moverse** hasta recibir este evento
+
+**Ver documentación completa:** `PHASER_ENCOUNTERS_IMPLEMENTATION.md`
+
+---
+
+### 6. PLAYER_JOINED
 
 **Cuándo recibir:** Cuando otro jugador se conecta a la misma sala
 
@@ -723,6 +769,11 @@ class GameClient {
       case 'ENCOUNTER_TRIGGERED':
         // Detener movimiento y transición a batalla
         this.onEncounterTriggered(message.payload);
+        break;
+        
+      case 'BATTLE_ENDED':
+        // Cerrar batalla y reactivar movimiento
+        this.onBattleEnded(message.payload);
         break;
         
       case 'PLAYER_JOINED':

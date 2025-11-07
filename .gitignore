@@ -38,3 +38,7 @@ redis_data/
 # Tests
 tests/.phpunit.cache/
 
+# Node.js dependencies
+node_modules/
+showdown-service/node_modules/
+
