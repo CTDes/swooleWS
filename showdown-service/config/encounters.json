@@ -1,0 +1,42 @@
+{
+  "kanto-route-1-area": {
+    "id": 296,
+    "location": {
+      "name": "kanto-route-1",
+      "url": "https://pokeapi.co/api/v2/location/1/"
+    },
+    "pokemon_encounters": [
+      {
+        "pokemon": "pidgey",
+        "max_chance": 50,
+        "min_level": 2,
+        "max_level": 5,
+        "chance": 50,
+        "encounter_details": [
+          {
+            "min_level": 2,
+            "max_level": 5,
+            "chance": 50,
+            "method": "walk"
+          }
+        ]
+      },
+      {
+        "pokemon": "rattata",
+        "max_chance": 50,
+        "min_level": 2,
+        "max_level": 5,
+        "chance": 50,
+        "encounter_details": [
+          {
+            "min_level": 2,
+            "max_level": 5,
+            "chance": 50,
+            "method": "walk"
+          }
+        ]
+      }
+    ]
+  }
+}
+

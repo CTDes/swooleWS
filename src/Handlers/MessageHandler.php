@@ -273,6 +273,8 @@ class MessageHandler
         
         // Verificar si la tile destino es un trigger de transición
         $transitionService = $this->services['transition'] ?? null;
+        $hasTransition = false;
+        
         if ($transitionService) {
             $trigger = $transitionService->getTriggerAtPosition($currentRoom, $tileX, $tileY);
             
@@ -294,6 +296,7 @@ class MessageHandler
                 } else {
                     error_log("TRIGGER DETECTED: map={$currentRoom}, position=({$tileX},{$tileY}), trigger={$trigger['tileID']}, destination={$trigger['destinationMap']}, direction={$moveDirection}");
                     // Activar transición de mapa
+                    $hasTransition = true;
                     $transitionService->handleTransition($server, $fd, $playerId, $trigger);
                     return; // No enviar MOVE_CONFIRMED, se enviará MAP_CHANGED
                 }
@@ -314,6 +317,34 @@ class MessageHandler
             $playerData = $this->playerManager->loadPlayer($playerId);
             $playerData['facing'] = $direction;
             $this->playerManager->savePlayer($playerId);
+        }
+        
+        // Verificar encuentro SOLO si no hubo transición
+        // (las transiciones tienen prioridad y no generan encuentros)
+        if (!$hasTransition) {
+            $encounterService = $this->services['encounter'] ?? null;
+            if ($encounterService) {
+                $encounter = $encounterService->checkEncounter($playerId, $currentRoom, $tileX, $tileY);
+                
+                if ($encounter) {
+                    // Generar battleId único
+                    $battleId = uniqid('battle_', true);
+                    
+                    // Enviar evento de encuentro al jugador
+                    $server->push($fd, json_encode([
+                        'type' => 'ENCOUNTER_TRIGGERED',
+                        'payload' => [
+                            'battleId' => $battleId,
+                            'pokemon' => $encounter['pokemon'],
+                            'level' => $encounter['level'],
+                            'locationArea' => $encounter['locationArea'],
+                        ]
+                    ]));
+                    
+                    // No enviar MOVE_CONFIRMED aquí, el encuentro lo reemplaza
+                    return;
+                }
+            }
         }
         
         // Broadcast a otros jugadores

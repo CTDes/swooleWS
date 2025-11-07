@@ -247,6 +247,7 @@ function movePlayer(direction, newTileX, newTileY) {
 
 **Comportamiento esperado:**
 - Si recibes `MOVE_CONFIRMED`, actualizar la posición del jugador
+- Si recibes `ENCOUNTER_TRIGGERED`, detener movimiento y transición a batalla (NO actualizar posición)
 - Si recibes `INVALID_MOVEMENT`, revertir el movimiento (no mover al jugador)
 - Si recibes `RATE_LIMIT_EXCEEDED`, mostrar mensaje al usuario
 
@@ -296,6 +297,9 @@ function handleServerMessage(message) {
       break;
     case 'MOVE_CONFIRMED':
       handleMoveConfirmed(message.payload);
+      break;
+    case 'ENCOUNTER_TRIGGERED':
+      handleEncounterTriggered(message.payload);
       break;
     case 'PLAYER_JOINED':
       handlePlayerJoined(message.payload);
@@ -389,9 +393,51 @@ function handleServerMessage(message) {
 
 **Acción:** Confirmar posición del jugador (ya debería estar actualizada visualmente).
 
+**⚠️ IMPORTANTE:** Este mensaje **NO se envía** si hay un encuentro Pokémon. En su lugar, recibirás `ENCOUNTER_TRIGGERED`.
+
 ---
 
-### 4. PLAYER_JOINED
+### 4. ENCOUNTER_TRIGGERED
+
+**Cuándo recibir:** Cuando el jugador se mueve y se detecta un encuentro con un Pokémon salvaje
+
+```json
+{
+  "type": "ENCOUNTER_TRIGGERED",
+  "payload": {
+    "battleId": "battle_67890abcdef12345",
+    "pokemon": "pidgey",
+    "level": 4,
+    "locationArea": "kanto-route-1-area"
+  }
+}
+```
+
+**Campos:**
+- `battleId` (string): ID único de la batalla/encuentro
+- `pokemon` (string): Nombre del Pokémon encontrado (minúsculas, formato @pkmn/dex)
+- `level` (number): Nivel del Pokémon salvaje
+- `locationArea` (string): Zona donde ocurrió el encuentro (para debugging)
+
+**Acciones:**
+1. **Detener el movimiento del jugador** (si está en animación)
+2. **NO actualizar la posición del jugador** - permanece en la posición anterior
+3. **Transición a escena de batalla** o mostrar UI de batalla
+4. **Pasar los datos del encuentro** a tu sistema de batalla:
+   - Usar `pokemon` para cargar sprite/datos del Pokémon
+   - Usar `level` para calcular stats
+   - Guardar `battleId` para futuras acciones de batalla
+
+**⚠️ IMPORTANTE:**
+- Este evento **reemplaza** `MOVE_CONFIRMED` - no recibirás ambos
+- El jugador **NO se mueve** cuando hay encuentro
+- Debes **bloquear nuevos movimientos** hasta que la batalla termine
+
+**Ver documentación completa:** `PHASER_ENCOUNTERS_IMPLEMENTATION.md`
+
+---
+
+### 5. PLAYER_JOINED
 
 **Cuándo recibir:** Cuando otro jugador se conecta a la misma sala
 
@@ -416,7 +462,7 @@ function handleServerMessage(message) {
 
 ---
 
-### 5. PLAYER_MOVED
+### 6. PLAYER_MOVED
 
 **Cuándo recibir:** Cuando otro jugador se mueve
 
@@ -441,7 +487,7 @@ function handleServerMessage(message) {
 
 ---
 
-### 6. PLAYER_LEFT
+### 7. PLAYER_LEFT
 
 **Cuándo recibir:** Cuando otro jugador se desconecta
 
@@ -460,7 +506,7 @@ function handleServerMessage(message) {
 
 ---
 
-### 7. CHAT_MESSAGE_RECEIVED
+### 8. CHAT_MESSAGE_RECEIVED
 
 **Cuándo recibir:** Cuando alguien envía un mensaje de chat
 
@@ -483,7 +529,7 @@ function handleServerMessage(message) {
 
 ---
 
-### 8. ERROR
+### 9. ERROR
 
 **Cuándo recibir:** Cuando algo falla
 
@@ -575,7 +621,8 @@ Si recibes `AUTHENTICATION_FAILED`:
 4. Mover sprite visualmente (optimista)
    ↓
 5a. Si recibe MOVE_CONFIRMED → Confirmar posición
-5b. Si recibe INVALID_MOVEMENT → Revertir sprite
+5b. Si recibe ENCOUNTER_TRIGGERED → Detener movimiento y transición a batalla
+5c. Si recibe INVALID_MOVEMENT → Revertir sprite
 ```
 
 ### 3. Flujo de Chat
@@ -671,6 +718,11 @@ class GameClient {
         
       case 'MOVE_CONFIRMED':
         // Confirmar posición
+        break;
+        
+      case 'ENCOUNTER_TRIGGERED':
+        // Detener movimiento y transición a batalla
+        this.onEncounterTriggered(message.payload);
         break;
         
       case 'PLAYER_JOINED':

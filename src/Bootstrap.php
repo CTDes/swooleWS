@@ -26,6 +26,7 @@ use SwooleWS\Cache\RoomStateCache;
 use SwooleWS\Cache\MapTransitionCache;
 use SwooleWS\Database\Connection;
 use SwooleWS\Utils\Logger;
+use SwooleWS\Utils\HttpClient;
 
 /**
  * Bootstrap para inicializar todas las dependencias
@@ -103,7 +104,11 @@ class Bootstrap
         $validationService = new ValidationService();
         $tiledMapParser = new TiledMapParser();
         $mapService = new MapService($tiledMapParser);
-        $encounterService = new EncounterService($mapService);
+        
+        // Inicializar HttpClient para el microservicio de encuentros
+        $showdownServiceUrl = $_ENV['SHOWDOWN_SERVICE_URL'] ?? 'http://showdown-service:3000';
+        $httpClient = new HttpClient($showdownServiceUrl, 3);
+        $encounterService = new EncounterService($mapService, $httpClient, $this->redis);
         $battleService = new BattleService();
         $inventoryService = new InventoryService($this->db);
         $experienceService = new ExperienceService();

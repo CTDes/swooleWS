@@ -20,6 +20,7 @@ services:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - JWT_SECRET=${JWT_SECRET}
+      - SHOWDOWN_SERVICE_URL=http://showdown-service:3000
     ports:
       - "9501:9501"  # WebSocket
       - "8080:8080"  # HTTP REST
@@ -28,6 +29,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      showdown-service:
+        condition: service_started
     networks:
       - swoolews_network
     restart: unless-stopped
@@ -100,6 +103,21 @@ services:
       - ADMINER_DEFAULT_SERVER=mysql
     depends_on:
       - mysql
+    networks:
+      - swoolews_network
+    restart: unless-stopped
+
+  # Microservicio Node.js para encuentros y batallas Pokémon
+  showdown-service:
+    build:
+      context: ./showdown-service
+      dockerfile: Dockerfile
+    container_name: swoolews_showdown
+    environment:
+      - PORT=3000
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    ports:
+      - "3000:3000"
     networks:
       - swoolews_network
     restart: unless-stopped

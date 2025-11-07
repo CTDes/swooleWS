@@ -1,0 +1,27 @@
+{
+  "name": "swoolews-showdown-service",
+  "version": "1.0.0",
+  "description": "Microservicio Node.js para encuentros y batallas Pokémon usando @pkmn/sim",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js"
+  },
+  "keywords": [
+    "pokemon",
+    "showdown",
+    "battle",
+    "encounter"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@pkmn/dex": "^0.4.12",
+    "express": "^4.18.2",
+    "cors": "^2.8.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  }
+}
+
