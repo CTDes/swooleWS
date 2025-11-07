@@ -58,26 +58,22 @@ class EncounterService
             return null; // No se pudo obtener datos
         }
 
-        // 3. Calcular probabilidad de encuentro (usar max_chance de la versión firered)
-        $maxChance = $this->getMaxChance($encounterData);
-        if ($maxChance <= 0) {
-            error_log("[ENCOUNTER] Sin probabilidad: map={$mapId}, locationArea={$locationArea}, maxChance=0");
-            return null;
-        }
+        // 3. Calcular probabilidad de encuentro (10% fijo)
+        $encounterProbability = 0.10; // 10% fijo
+        error_log("[ENCOUNTER] Probabilidad de encuentro: map={$mapId}, probability={$encounterProbability} (10% fijo)");
 
-        $probability = $maxChance / 100.0; // Convertir porcentaje a decimal
-        error_log("[ENCOUNTER] Probabilidad calculada: map={$mapId}, maxChance={$maxChance}%, probability={$probability}");
-
-        // 4. Calcular si hay encuentro (random basado en probabilidad)
+        // 4. Calcular si hay encuentro (random basado en probabilidad fija)
         $randomRoll = mt_rand(1, 10000);
-        $threshold = (int)($probability * 10000);
+        $threshold = (int)($encounterProbability * 10000); // 1000 (10%)
         $hasEncounter = $randomRoll <= $threshold;
         
-        error_log("[ENCOUNTER] Random check: map={$mapId}, roll={$randomRoll}, threshold={$threshold}, hasEncounter=" . ($hasEncounter ? 'YES' : 'NO'));
+        error_log("[ENCOUNTER] Random check encuentro: map={$mapId}, roll={$randomRoll}, threshold={$threshold}, hasEncounter=" . ($hasEncounter ? 'YES' : 'NO'));
         
         if (!$hasEncounter) {
             return null; // No hay encuentro
         }
+        
+        error_log("[ENCOUNTER] ✓ Encuentro detectado! Seleccionando Pokémon de la tabla...");
 
         // 5. Seleccionar Pokémon de la tabla de encuentros
         $selectedPokemon = $this->selectPokemonFromTable($encounterData);
@@ -141,9 +137,11 @@ class EncounterService
     }
 
     /**
-     * Obtener max_chance de la versión firered
+     * Obtener max_chance de la versión firered (ya no se usa para probabilidad de encuentro,
+     * solo para referencia. La probabilidad de encuentro es fija al 10%)
      * @param array $encounterData
      * @return int
+     * @deprecated Ya no se usa para calcular probabilidad de encuentro
      */
     private function getMaxChance(array $encounterData): int
     {
@@ -169,6 +167,8 @@ class EncounterService
 
     /**
      * Seleccionar un Pokémon de la tabla de encuentros basado en probabilidades
+     * Las probabilidades del JSON (chance) indican la probabilidad de encontrar esa especie
+     * DENTRO de los encuentros que ocurren (no la probabilidad de tener encuentro)
      * @param array $encounterData
      * @return array|null
      */
@@ -208,8 +208,11 @@ class EncounterService
         }
 
         if (empty($table) || $totalChance === 0) {
+            error_log("[ENCOUNTER] Error: Tabla de encuentros vacía o sin probabilidades");
             return null;
         }
+
+        error_log("[ENCOUNTER] Tabla de encuentros: totalChance={$totalChance}, especies=" . count($table));
 
         // Seleccionar aleatoriamente basado en probabilidades
         $random = mt_rand(1, $totalChance);
@@ -218,11 +221,13 @@ class EncounterService
         foreach ($table as $entry) {
             $accumulated += $entry['chance'];
             if ($random <= $accumulated) {
+                error_log("[ENCOUNTER] Pokémon seleccionado: {$entry['name']} (chance={$entry['chance']}, roll={$random}, accumulated={$accumulated})");
                 return $entry;
             }
         }
 
         // Fallback: devolver el primero
+        error_log("[ENCOUNTER] Fallback: usando primer Pokémon de la tabla");
         return $table[0] ?? null;
     }
 
