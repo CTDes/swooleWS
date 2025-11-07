@@ -109,8 +109,29 @@ class TemporaryTransitionService
                 }
 
                 // Convertir coordenadas de píxeles a tiles
-                $tileX = (int)floor($object['x'] / $tileWidth);
-                $tileY = (int)floor($object['y'] / $tileHeight);
+                // En Tiled, cuando un objeto está "snap to grid", las coordenadas pueden estar
+                // en el borde del tile. Si el objeto está en tile 0, las coordenadas pueden ser
+                // 0 o tileWidth/tileHeight dependiendo de la alineación. Ajustamos para ambos ejes.
+                
+                // Para X: si x es múltiplo exacto de tileWidth y no es 0, podría ser el borde
+                // entre tiles. En ese caso, restamos 1 para obtener la tile correcta.
+                $rawTileX = $object['x'] / $tileWidth;
+                if ($object['x'] > 0 && $object['x'] % $tileWidth == 0) {
+                    // Está exactamente en el borde entre tiles, usar la tile anterior
+                    $tileX = (int)($rawTileX - 1);
+                } else {
+                    $tileX = (int)floor($rawTileX);
+                }
+                
+                // Para Y: si y es múltiplo exacto de tileHeight y no es 0, podría ser el borde
+                // entre tiles. En ese caso, restamos 1 para obtener la tile correcta.
+                $rawTileY = $object['y'] / $tileHeight;
+                if ($object['y'] > 0 && $object['y'] % $tileHeight == 0) {
+                    // Está exactamente en el borde entre tiles, usar la tile anterior
+                    $tileY = (int)($rawTileY - 1);
+                } else {
+                    $tileY = (int)floor($rawTileY);
+                }
                 
                 // Ajustar coordenadas si están fuera de bounds (puede pasar cuando el objeto está en el borde)
                 $mapWidth = $map['width'] ?? 0;
@@ -120,6 +141,9 @@ class TemporaryTransitionService
                 }
                 if ($tileY >= $mapHeight) {
                     $tileY = $mapHeight - 1;
+                }
+                if ($tileY < 0) {
+                    $tileY = 0;
                 }
 
                 $triggers[] = [

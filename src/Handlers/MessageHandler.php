@@ -277,9 +277,16 @@ class MessageHandler
             $trigger = $transitionService->getTriggerAtPosition($currentRoom, $tileX, $tileY);
             
             if ($trigger) {
+                error_log("TRIGGER DETECTED: map={$currentRoom}, position=({$tileX},{$tileY}), trigger={$trigger['tileID']}, destination={$trigger['destinationMap']}");
                 // Activar transición de mapa
                 $transitionService->handleTransition($server, $fd, $playerId, $trigger);
                 return; // No enviar MOVE_CONFIRMED, se enviará MAP_CHANGED
+            } else {
+                // Debug: verificar si hay trigger en posición actual (por si el cliente envía posición incorrecta)
+                $currentTrigger = $transitionService->getTriggerAtPosition($currentRoom, $currentPos['tileX'], $currentPos['tileY']);
+                if ($currentTrigger) {
+                    error_log("WARNING: Trigger found at CURRENT position ({$currentPos['tileX']},{$currentPos['tileY']}) but not at DESTINATION ({$tileX},{$tileY})");
+                }
             }
         }
         
