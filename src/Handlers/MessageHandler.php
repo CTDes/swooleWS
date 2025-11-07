@@ -277,10 +277,26 @@ class MessageHandler
             $trigger = $transitionService->getTriggerAtPosition($currentRoom, $tileX, $tileY);
             
             if ($trigger) {
-                error_log("TRIGGER DETECTED: map={$currentRoom}, position=({$tileX},{$tileY}), trigger={$trigger['tileID']}, destination={$trigger['destinationMap']}");
-                // Activar transición de mapa
-                $transitionService->handleTransition($server, $fd, $playerId, $trigger);
-                return; // No enviar MOVE_CONFIRMED, se enviará MAP_CHANGED
+                // Calcular dirección del movimiento
+                $moveDirection = $this->calculateMoveDirection(
+                    $currentPos['tileX'],
+                    $currentPos['tileY'],
+                    $tileX,
+                    $tileY
+                );
+                
+                // Verificar si el trigger tiene restricción de dirección
+                $triggerDirection = $trigger['triggerDirection'] ?? null;
+                if ($triggerDirection !== null && $moveDirection !== $triggerDirection) {
+                    // El trigger requiere una dirección específica y el movimiento no coincide
+                    error_log("TRIGGER SKIPPED: map={$currentRoom}, position=({$tileX},{$tileY}), trigger={$trigger['tileID']}, requiredDirection={$triggerDirection}, actualDirection={$moveDirection}");
+                    // Continuar con movimiento normal (no activar transición)
+                } else {
+                    error_log("TRIGGER DETECTED: map={$currentRoom}, position=({$tileX},{$tileY}), trigger={$trigger['tileID']}, destination={$trigger['destinationMap']}, direction={$moveDirection}");
+                    // Activar transición de mapa
+                    $transitionService->handleTransition($server, $fd, $playerId, $trigger);
+                    return; // No enviar MOVE_CONFIRMED, se enviará MAP_CHANGED
+                }
             } else {
                 // Debug: verificar si hay trigger en posición actual (por si el cliente envía posición incorrecta)
                 $currentTrigger = $transitionService->getTriggerAtPosition($currentRoom, $currentPos['tileX'], $currentPos['tileY']);
@@ -318,6 +334,35 @@ class MessageHandler
                 'facing' => $direction ?: $playerData['facing'] ?? 'down'
             ]
         ]));
+    }
+
+    /**
+     * Calcular dirección del movimiento basado en coordenadas
+     * 
+     * @param int $fromX
+     * @param int $fromY
+     * @param int $toX
+     * @param int $toY
+     * @return string "up", "down", "left", "right"
+     */
+    private function calculateMoveDirection(int $fromX, int $fromY, int $toX, int $toY): string
+    {
+        $deltaX = $toX - $fromX;
+        $deltaY = $toY - $fromY;
+        
+        // Priorizar movimiento vertical si hay cambio en Y
+        if ($deltaY < 0) {
+            return 'up';
+        } elseif ($deltaY > 0) {
+            return 'down';
+        } elseif ($deltaX < 0) {
+            return 'left';
+        } elseif ($deltaX > 0) {
+            return 'right';
+        }
+        
+        // Si no hay movimiento (no debería pasar), retornar 'down' por defecto
+        return 'down';
     }
 
     private function handleChangeMap(Server $server, int $fd, string $playerId, array $payload): void

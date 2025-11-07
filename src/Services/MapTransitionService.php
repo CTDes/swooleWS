@@ -69,6 +69,7 @@ class MapTransitionService
                 $destinationMap = null;
                 $destinationTileID = null;
                 $tileID = null;
+                $triggerDirection = null; // Opcional: dirección desde la que debe venir el jugador
 
                 // Extraer propiedades del objeto
                 if (isset($object['properties']) && is_array($object['properties'])) {
@@ -81,6 +82,9 @@ class MapTransitionService
                         }
                         if ($prop['name'] === 'tileID') {
                             $tileID = $prop['value'];
+                        }
+                        if ($prop['name'] === 'triggerDirection') {
+                            $triggerDirection = $prop['value'];
                         }
                     }
                 }
@@ -96,26 +100,27 @@ class MapTransitionService
                 // Convertir coordenadas de píxeles a tiles
                 // En Tiled, cuando un objeto está "snap to grid", las coordenadas pueden estar
                 // en el borde del tile. Si el objeto está en tile 0, las coordenadas pueden ser
-                // 0 o tileWidth/tileHeight dependiendo de la alineación. Ajustamos para ambos ejes.
+                // 0 o tileWidth/tileHeight dependiendo de la alineación. Ajustamos solo cuando
+                // está en el borde de la tile 0 (coordenada = tileWidth/tileHeight y floor() = 0).
                 
-                // Para X: si x es múltiplo exacto de tileWidth y no es 0, podría ser el borde
-                // entre tiles. En ese caso, restamos 1 para obtener la tile correcta.
+                // Para X: calcular tileX normal
                 $rawTileX = $object['x'] / $tileWidth;
-                if ($object['x'] > 0 && $object['x'] % $tileWidth == 0) {
-                    // Está exactamente en el borde entre tiles, usar la tile anterior
-                    $tileX = (int)($rawTileX - 1);
-                } else {
-                    $tileX = (int)floor($rawTileX);
+                $tileX = (int)floor($rawTileX);
+                
+                // Ajustar si está exactamente en x = tileWidth (borde entre tile 0 y tile 1)
+                // En este caso, debería ser tile 0, no tile 1
+                if ($object['x'] == $tileWidth && $tileX == 1) {
+                    $tileX = 0;
                 }
                 
-                // Para Y: si y es múltiplo exacto de tileHeight y no es 0, podría ser el borde
-                // entre tiles. En ese caso, restamos 1 para obtener la tile correcta.
+                // Para Y: calcular tileY normal
                 $rawTileY = $object['y'] / $tileHeight;
-                if ($object['y'] > 0 && $object['y'] % $tileHeight == 0) {
-                    // Está exactamente en el borde entre tiles, usar la tile anterior
-                    $tileY = (int)($rawTileY - 1);
-                } else {
-                    $tileY = (int)floor($rawTileY);
+                $tileY = (int)floor($rawTileY);
+                
+                // Ajustar si está exactamente en y = tileHeight (borde entre tile 0 y tile 1)
+                // En este caso, debería ser tile 0, no tile 1
+                if ($object['y'] == $tileHeight && $tileY == 1) {
+                    $tileY = 0;
                 }
                 
                 // Ajustar coordenadas si están fuera de bounds (puede pasar cuando el objeto está en el borde)
@@ -136,7 +141,8 @@ class MapTransitionService
                     'tileY' => $tileY,
                     'tileID' => $tileID,
                     'destinationMap' => $destinationMap,
-                    'destinationTileID' => $destinationTileID
+                    'destinationTileID' => $destinationTileID,
+                    'triggerDirection' => $triggerDirection // null si no se especifica (funciona desde cualquier dirección)
                 ];
             }
         }

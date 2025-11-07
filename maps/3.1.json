@@ -213,6 +213,11 @@
                          "name":"tileID",
                          "type":"string",
                          "value":"north_a"
+                        }, 
+                        {
+                         "name":"triggerDirection",
+                         "type":"string",
+                         "value":"up"
                         }],
                  "rotation":0,
                  "type":"",
@@ -241,6 +246,11 @@
                          "name":"tileID",
                          "type":"string",
                          "value":"north_b"
+                        }, 
+                        {
+                         "name":"triggerDirection",
+                         "type":"string",
+                         "value":"up"
                         }],
                  "rotation":0,
                  "type":"",
@@ -256,7 +266,7 @@
          "y":0
         }],
  "nextlayerid":8,
- "nextobjectid":3,
+ "nextobjectid":6,
  "orientation":"orthogonal",
  "properties":[
         {

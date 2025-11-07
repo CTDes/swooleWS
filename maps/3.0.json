@@ -396,6 +396,11 @@
                          "name":"tileID",
                          "type":"string",
                          "value":"south_b"
+                        }, 
+                        {
+                         "name":"triggerDirection",
+                         "type":"string",
+                         "value":"down"
                         }],
                  "rotation":0,
                  "type":"",
@@ -424,6 +429,11 @@
                          "name":"tileID",
                          "type":"string",
                          "value":"south_a"
+                        }, 
+                        {
+                         "name":"triggerDirection",
+                         "type":"string",
+                         "value":"down"
                         }],
                  "rotation":0,
                  "type":"",
