@@ -4,6 +4,7 @@ namespace SwooleWS\Services;
 
 use SwooleWS\Utils\HttpClient;
 use SwooleWS\Cache\RedisConnection;
+use SwooleWS\Cache\MapEncounterCache;
 
 /**
  * Servicio de encuentros
@@ -14,10 +15,11 @@ class EncounterService
     private MapService $mapService;
     private HttpClient $httpClient;
     private RedisConnection $redis;
+    private MapEncounterCache $encounterCache;
     private array $mapMappings;
     private string $showdownServiceUrl;
 
-    public function __construct(MapService $mapService, ?HttpClient $httpClient = null, ?RedisConnection $redis = null)
+    public function __construct(MapService $mapService, ?HttpClient $httpClient = null, ?RedisConnection $redis = null, ?MapEncounterCache $encounterCache = null)
     {
         $this->mapService = $mapService;
         $this->showdownServiceUrl = $_ENV['SHOWDOWN_SERVICE_URL'] ?? 'http://showdown-service:3000';
@@ -27,6 +29,9 @@ class EncounterService
         
         // Inicializar Redis si no se proporciona
         $this->redis = $redis ?? new RedisConnection();
+        
+        // Inicializar MapEncounterCache si no se proporciona
+        $this->encounterCache = $encounterCache ?? new MapEncounterCache($this->redis);
         
         // Cargar mappings de mapas
         $this->mapMappings = require __DIR__ . '/../../config/map-encounters.php';
@@ -42,29 +47,35 @@ class EncounterService
      */
     public function checkEncounter(string $playerId, string $mapId, int $tileX, int $tileY): ?array
     {
-        // 1. Verificar si el mapa tiene zona de encuentro (cache Redis)
+        // 1. Verificar si la tile está en una layer de encuentros
+        $encounterTileInfo = $this->encounterCache->getEncounterAtPosition($mapId, $tileX, $tileY);
+        if (!$encounterTileInfo) {
+            error_log("[ENCOUNTER] Tile NO candidata: map={$mapId}, position=({$tileX},{$tileY}) - No está en una layer de encuentros");
+            return null; // Esta tile no está en una layer de encuentros
+        }
+
+        $layerName = $encounterTileInfo['layerName'];
+        $encounterProbability = $encounterTileInfo['probability'] ?? 0.10;
+
+        // 2. Verificar si el mapa tiene zona de encuentro (cache Redis)
         $locationArea = $this->getLocationAreaForMap($mapId);
         if (!$locationArea) {
-            error_log("[ENCOUNTER] Tile NO candidata: map={$mapId}, position=({$tileX},{$tileY}) - Mapa no tiene location-area configurada");
+            error_log("[ENCOUNTER] Tile NO candidata: map={$mapId}, position=({$tileX},{$tileY}), layer={$layerName} - Mapa no tiene location-area configurada");
             return null; // Este mapa no tiene zona de encuentro
         }
 
-        error_log("[ENCOUNTER] Tile CANDIDATA: map={$mapId}, position=({$tileX},{$tileY}), locationArea={$locationArea}");
+        error_log("[ENCOUNTER] Tile CANDIDATA: map={$mapId}, position=({$tileX},{$tileY}), layer={$layerName}, locationArea={$locationArea}, probability={$encounterProbability}");
 
-        // 2. Obtener datos de encuentros del microservicio (con cache Redis)
+        // 3. Obtener datos de encuentros del microservicio (con cache Redis)
         $encounterData = $this->getEncounterData($locationArea);
         if (!$encounterData) {
             error_log("[ENCOUNTER] Error obteniendo datos: map={$mapId}, locationArea={$locationArea}");
             return null; // No se pudo obtener datos
         }
 
-        // 3. Calcular probabilidad de encuentro (10% fijo)
-        $encounterProbability = 0.10; // 10% fijo
-        error_log("[ENCOUNTER] Probabilidad de encuentro: map={$mapId}, probability={$encounterProbability} (10% fijo)");
-
-        // 4. Calcular si hay encuentro (random basado en probabilidad fija)
+        // 4. Calcular si hay encuentro (random basado en probabilidad de la layer)
         $randomRoll = mt_rand(1, 10000);
-        $threshold = (int)($encounterProbability * 10000); // 1000 (10%)
+        $threshold = (int)($encounterProbability * 10000);
         $hasEncounter = $randomRoll <= $threshold;
         
         error_log("[ENCOUNTER] Random check encuentro: map={$mapId}, roll={$randomRoll}, threshold={$threshold}, hasEncounter=" . ($hasEncounter ? 'YES' : 'NO'));
@@ -85,7 +96,7 @@ class EncounterService
         // 6. Generar nivel del Pokémon (usar min_level y max_level)
         $level = $this->generatePokemonLevel($selectedPokemon);
 
-        error_log("[ENCOUNTER] ✓ ENCUENTRO GENERADO: map={$mapId}, position=({$tileX},{$tileY}), pokemon={$selectedPokemon['name']}, level={$level}");
+        error_log("[ENCOUNTER] ✓ ENCUENTRO GENERADO: map={$mapId}, position=({$tileX},{$tileY}), layer={$layerName}, pokemon={$selectedPokemon['name']}, level={$level}");
 
         return [
             'pokemon' => $selectedPokemon['name'],

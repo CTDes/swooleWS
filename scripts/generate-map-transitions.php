@@ -2,9 +2,12 @@
 <?php
 
 /**
- * Script para generar cache de transiciones de mapas en Redis
+ * Script para generar cache de transiciones y encuentros de mapas en Redis
  * 
- * Escanea todos los mapas en maps/ y extrae triggers de la layer "Transitions"
+ * Escanea todos los mapas en maps/ y extrae:
+ * - Triggers de la layer "Transitions"
+ * - Tiles de layers de encuentros (configuradas en layers-encounters.php)
+ * 
  * Valida que todos los triggers sean correctos y los guarda en Redis
  * 
  * Uso:
@@ -19,6 +22,7 @@ require __DIR__ . '/../vendor/autoload.php';
 
 use SwooleWS\Cache\RedisConnection;
 use SwooleWS\Cache\MapTransitionCache;
+use SwooleWS\Cache\MapEncounterCache;
 use SwooleWS\Services\TiledMapParser;
 use SwooleWS\Services\MapService;
 use SwooleWS\Services\MapTransitionService;
@@ -39,8 +43,12 @@ foreach ($argv as $arg) {
 // Inicializar servicios
 $redis = new RedisConnection();
 $transitionCache = new MapTransitionCache($redis);
+$encounterCache = new MapEncounterCache($redis);
 $tiledParser = new TiledMapParser();
 $mapService = new MapService($tiledParser);
+
+// Cargar configuración de layers de encuentros
+$encounterLayersConfig = require __DIR__ . '/../config/layers-encounters.php';
 
 // Crear servicio de transiciones (necesitamos solo para extraer triggers)
 // Usamos un servicio temporal sin todas las dependencias
@@ -175,6 +183,87 @@ class TemporaryTransitionService
 
 $transitionService = new TemporaryTransitionService($tiledParser);
 
+/**
+ * Extraer tiles de encuentros de un mapa
+ * 
+ * @param string $mapId
+ * @param array $encounterLayersConfig Configuración de layers de encuentros
+ * @param TiledMapParser $tiledParser
+ * @return array Array de tiles con estructura: ['tileX' => int, 'tileY' => int, 'layerName' => string, 'probability' => float]
+ */
+function extractEncounterTilesFromMap(string $mapId, array $encounterLayersConfig, TiledMapParser $tiledParser): array
+{
+    try {
+        $map = $tiledParser->parse($mapId);
+    } catch (\Exception $e) {
+        throw new \RuntimeException("Failed to parse map {$mapId}: " . $e->getMessage());
+    }
+
+    $encounterTiles = [];
+    $processedPositions = []; // Para detectar solapamientos: "x,y" => "layerName"
+    
+    // Obtener dimensiones del mapa
+    $mapWidth = $map['width'] ?? 0;
+    $mapHeight = $map['height'] ?? 0;
+    
+    // Procesar cada layer del mapa
+    foreach ($map['layers'] ?? [] as $layer) {
+        // Solo procesar layers de tipo tilelayer
+        if (($layer['type'] ?? '') !== 'tilelayer') {
+            continue;
+        }
+        
+        $layerName = $layer['name'] ?? '';
+        
+        // Verificar si esta layer está configurada para encuentros
+        if (!isset($encounterLayersConfig[$layerName])) {
+            continue;
+        }
+        
+        $layerConfig = $encounterLayersConfig[$layerName];
+        $probability = $layerConfig['probability'] ?? 0.10;
+        
+        // Obtener datos de la layer
+        $layerData = $layer['data'] ?? [];
+        $layerWidth = $layer['width'] ?? $mapWidth;
+        $layerHeight = $layer['height'] ?? $mapHeight;
+        
+        // Procesar cada tile de la layer
+        for ($y = 0; $y < $layerHeight && $y < $mapHeight; $y++) {
+            for ($x = 0; $x < $layerWidth && $x < $mapWidth; $x++) {
+                $index = $y * $layerWidth + $x;
+                $tileValue = $layerData[$index] ?? 0;
+                
+                // Si hay un tile (valor != 0), es una tile de encuentro
+                if ($tileValue !== 0) {
+                    $positionKey = "{$x},{$y}";
+                    
+                    // Verificar solapamiento
+                    if (isset($processedPositions[$positionKey])) {
+                        $existingLayer = $processedPositions[$positionKey];
+                        throw new \RuntimeException(
+                            "Map {$mapId}: Tile at ({$x}, {$y}) is in multiple encounter layers: '{$existingLayer}' and '{$layerName}'. " .
+                            "Encounter layers must not overlap."
+                        );
+                    }
+                    
+                    // Guardar la tile
+                    $encounterTiles[] = [
+                        'tileX' => $x,
+                        'tileY' => $y,
+                        'layerName' => $layerName,
+                        'probability' => $probability
+                    ];
+                    
+                    $processedPositions[$positionKey] = $layerName;
+                }
+            }
+        }
+    }
+    
+    return $encounterTiles;
+}
+
 // Obtener directorio de mapas
 $mapsConfig = require __DIR__ . '/../config/maps.php';
 $mapsDir = $mapsConfig['directory'];
@@ -206,6 +295,8 @@ echo "Processing " . count($maps) . " map(s)...\n\n";
 if ($force) {
     echo "Clearing existing transitions cache...\n";
     $transitionCache->clearAllTriggers();
+    echo "Clearing existing encounters cache...\n";
+    $encounterCache->clearAllEncounterTiles();
     echo "Cache cleared.\n\n";
 }
 
@@ -217,78 +308,130 @@ $processed = 0;
 foreach ($maps as $mapId) {
     echo "Processing map: {$mapId}\n";
     
-    // Verificar si ya existe y no es force
-    if (!$force && $transitionCache->hasTriggers($mapId)) {
-        echo "  → Already cached, skipping (use --force to regenerate)\n\n";
-        continue;
-    }
+    $mapProcessed = false;
     
-    try {
-        // Extraer triggers
-        $triggers = $transitionService->extractTriggersFromMap($mapId);
-        
-        if (empty($triggers)) {
-            echo "  → No transitions found\n\n";
-            continue;
-        }
-        
-        echo "  → Found " . count($triggers) . " trigger(s)\n";
-        
-        // Validar cada trigger
-        foreach ($triggers as $trigger) {
-            // Validar que el mapa destino existe
-            if (!$mapService->mapExists($trigger['destinationMap'])) {
-                $errors[] = "Map {$mapId}: Destination map '{$trigger['destinationMap']}' does not exist";
-                continue;
-            }
+    // ===== PROCESAR TRANSICIONES =====
+    $shouldProcessTransitions = $force || !$transitionCache->hasTriggers($mapId);
+    
+    if ($shouldProcessTransitions) {
+        try {
+            // Extraer triggers
+            $triggers = $transitionService->extractTriggersFromMap($mapId);
             
-            // Validar que el spawn point es válido (usando destinationTileID)
-            // Esto se valida buscando el trigger en el mapa destino
-            $targetMap = $trigger['destinationMap'];
-            $destinationTileID = $trigger['destinationTileID'];
-            
-            // Intentar extraer triggers del mapa destino para validar
-            try {
-                $targetTriggers = $transitionService->extractTriggersFromMap($targetMap);
-                $found = false;
-                foreach ($targetTriggers as $targetTrigger) {
-                    if ($targetTrigger['tileID'] === $destinationTileID) {
-                        $found = true;
-                        // Validar que el spawn point es walkable
-                        if (!$mapService->isWalkable($targetMap, $targetTrigger['tileX'], $targetTrigger['tileY'])) {
-                            $errors[] = "Map {$mapId}: Spawn point ({$targetTrigger['tileX']}, {$targetTrigger['tileY']}) in destination map '{$targetMap}' is not walkable";
+            if (!empty($triggers)) {
+                echo "  → Found " . count($triggers) . " transition trigger(s)\n";
+                
+                // Validar cada trigger
+                foreach ($triggers as $trigger) {
+                    // Validar que el mapa destino existe
+                    if (!$mapService->mapExists($trigger['destinationMap'])) {
+                        $errors[] = "Map {$mapId}: Destination map '{$trigger['destinationMap']}' does not exist";
+                        continue;
+                    }
+                    
+                    // Validar que el spawn point es válido (usando destinationTileID)
+                    // Esto se valida buscando el trigger en el mapa destino
+                    $targetMap = $trigger['destinationMap'];
+                    $destinationTileID = $trigger['destinationTileID'];
+                    
+                    // Intentar extraer triggers del mapa destino para validar
+                    try {
+                        $targetTriggers = $transitionService->extractTriggersFromMap($targetMap);
+                        $found = false;
+                        foreach ($targetTriggers as $targetTrigger) {
+                            if ($targetTrigger['tileID'] === $destinationTileID) {
+                                $found = true;
+                                // Validar que el spawn point es walkable
+                                if (!$mapService->isWalkable($targetMap, $targetTrigger['tileX'], $targetTrigger['tileY'])) {
+                                    $errors[] = "Map {$mapId}: Spawn point ({$targetTrigger['tileX']}, {$targetTrigger['tileY']}) in destination map '{$targetMap}' is not walkable";
+                                }
+                                break;
+                            }
                         }
-                        break;
+                        if (!$found) {
+                            // No es error fatal, usará spawn point por defecto
+                            $warnings[] = "Map {$mapId}: destinationTileID '{$destinationTileID}' not found in map '{$targetMap}', will use default spawn point";
+                        }
+                    } catch (\Exception $e) {
+                        // Si no se puede parsear el mapa destino, es un error
+                        $errors[] = "Map {$mapId}: Cannot validate destination map '{$targetMap}': " . $e->getMessage();
                     }
                 }
-                if (!$found) {
-                    // No es error fatal, usará spawn point por defecto
-                    $warnings[] = "Map {$mapId}: destinationTileID '{$destinationTileID}' not found in map '{$targetMap}', will use default spawn point";
+                
+                // Si no hay errores, guardar en Redis
+                if (empty($errors)) {
+                    if ($transitionCache->saveTriggers($mapId, $triggers)) {
+                        echo "  → Transitions saved to Redis\n";
+                        $mapProcessed = true;
+                    } else {
+                        $errors[] = "Map {$mapId}: Failed to save transitions to Redis";
+                        echo "  → FAILED to save transitions to Redis\n";
+                    }
+                } else {
+                    echo "  → ERRORS FOUND in transitions, NOT SAVING\n";
                 }
-            } catch (\Exception $e) {
-                // Si no se puede parsear el mapa destino, es un error
-                $errors[] = "Map {$mapId}: Cannot validate destination map '{$targetMap}': " . $e->getMessage();
+            } else {
+                echo "  → No transitions found\n";
             }
+        } catch (\Exception $e) {
+            $errors[] = "Map {$mapId} (transitions): " . $e->getMessage();
+            echo "  → ERROR processing transitions: " . $e->getMessage() . "\n";
         }
-        
-        // Si hay errores, no guardar
-        if (!empty($errors)) {
-            echo "  → ERRORS FOUND, NOT SAVING\n";
-            continue;
+    } else {
+        echo "  → Transitions already cached, skipping (use --force to regenerate)\n";
+    }
+    
+    // ===== PROCESAR ENCUENTROS =====
+    $shouldProcessEncounters = $force || !$encounterCache->hasEncounterTiles($mapId);
+    
+    if ($shouldProcessEncounters) {
+        try {
+            // Extraer tiles de encuentros
+            $encounterTiles = extractEncounterTilesFromMap($mapId, $encounterLayersConfig, $tiledParser);
+            
+            if (!empty($encounterTiles)) {
+                echo "  → Found " . count($encounterTiles) . " encounter tile(s)\n";
+                
+                // Agrupar por layer para mostrar estadísticas
+                $tilesByLayer = [];
+                foreach ($encounterTiles as $tile) {
+                    $layerName = $tile['layerName'];
+                    if (!isset($tilesByLayer[$layerName])) {
+                        $tilesByLayer[$layerName] = [
+                            'count' => 0,
+                            'probability' => $tile['probability']
+                        ];
+                    }
+                    $tilesByLayer[$layerName]['count']++;
+                }
+                
+                foreach ($tilesByLayer as $layerName => $stats) {
+                    $count = $stats['count'];
+                    $probability = $stats['probability'];
+                    echo "    - Layer '{$layerName}': {$count} tile(s) (probability: " . ($probability * 100) . "%)\n";
+                }
+                
+                // Guardar en Redis
+                if ($encounterCache->saveEncounterTiles($mapId, $encounterTiles)) {
+                    echo "  → Encounters saved to Redis\n";
+                    $mapProcessed = true;
+                } else {
+                    $errors[] = "Map {$mapId}: Failed to save encounters to Redis";
+                    echo "  → FAILED to save encounters to Redis\n";
+                }
+            } else {
+                echo "  → No encounter tiles found\n";
+            }
+        } catch (\Exception $e) {
+            $errors[] = "Map {$mapId} (encounters): " . $e->getMessage();
+            echo "  → ERROR processing encounters: " . $e->getMessage() . "\n";
         }
-        
-        // Guardar en Redis
-        if ($transitionCache->saveTriggers($mapId, $triggers)) {
-            echo "  → Saved to Redis\n";
-            $processed++;
-        } else {
-            $errors[] = "Map {$mapId}: Failed to save to Redis";
-            echo "  → FAILED to save to Redis\n";
-        }
-        
-    } catch (\Exception $e) {
-        $errors[] = "Map {$mapId}: " . $e->getMessage();
-        echo "  → ERROR: " . $e->getMessage() . "\n";
+    } else {
+        echo "  → Encounters already cached, skipping (use --force to regenerate)\n";
+    }
+    
+    if ($mapProcessed) {
+        $processed++;
     }
     
     echo "\n";
