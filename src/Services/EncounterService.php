@@ -45,35 +45,51 @@ class EncounterService
         // 1. Verificar si el mapa tiene zona de encuentro (cache Redis)
         $locationArea = $this->getLocationAreaForMap($mapId);
         if (!$locationArea) {
+            error_log("[ENCOUNTER] Tile NO candidata: map={$mapId}, position=({$tileX},{$tileY}) - Mapa no tiene location-area configurada");
             return null; // Este mapa no tiene zona de encuentro
         }
+
+        error_log("[ENCOUNTER] Tile CANDIDATA: map={$mapId}, position=({$tileX},{$tileY}), locationArea={$locationArea}");
 
         // 2. Obtener datos de encuentros del microservicio (con cache Redis)
         $encounterData = $this->getEncounterData($locationArea);
         if (!$encounterData) {
+            error_log("[ENCOUNTER] Error obteniendo datos: map={$mapId}, locationArea={$locationArea}");
             return null; // No se pudo obtener datos
         }
 
         // 3. Calcular probabilidad de encuentro (usar max_chance de la versión firered)
         $maxChance = $this->getMaxChance($encounterData);
         if ($maxChance <= 0) {
+            error_log("[ENCOUNTER] Sin probabilidad: map={$mapId}, locationArea={$locationArea}, maxChance=0");
             return null;
         }
 
-        // 4. Calcular si hay encuentro (random basado en probabilidad)
         $probability = $maxChance / 100.0; // Convertir porcentaje a decimal
-        if (mt_rand(1, 10000) > ($probability * 10000)) {
+        error_log("[ENCOUNTER] Probabilidad calculada: map={$mapId}, maxChance={$maxChance}%, probability={$probability}");
+
+        // 4. Calcular si hay encuentro (random basado en probabilidad)
+        $randomRoll = mt_rand(1, 10000);
+        $threshold = (int)($probability * 10000);
+        $hasEncounter = $randomRoll <= $threshold;
+        
+        error_log("[ENCOUNTER] Random check: map={$mapId}, roll={$randomRoll}, threshold={$threshold}, hasEncounter=" . ($hasEncounter ? 'YES' : 'NO'));
+        
+        if (!$hasEncounter) {
             return null; // No hay encuentro
         }
 
         // 5. Seleccionar Pokémon de la tabla de encuentros
         $selectedPokemon = $this->selectPokemonFromTable($encounterData);
         if (!$selectedPokemon) {
+            error_log("[ENCOUNTER] Error seleccionando Pokémon: map={$mapId}, locationArea={$locationArea}");
             return null;
         }
 
         // 6. Generar nivel del Pokémon (usar min_level y max_level)
         $level = $this->generatePokemonLevel($selectedPokemon);
+
+        error_log("[ENCOUNTER] ✓ ENCUENTRO GENERADO: map={$mapId}, position=({$tileX},{$tileY}), pokemon={$selectedPokemon['name']}, level={$level}");
 
         return [
             'pokemon' => $selectedPokemon['name'],

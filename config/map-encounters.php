@@ -15,7 +15,7 @@
 
 return [
     // Ejemplo: Mapa 3.0 mapea a kanto-route-1-area
-    // '3.0' => 'kanto-route-1-area',
+    '3.0' => 'kanto-route-1-area',
     
     // Ejemplo: Mapa 3.1 mapea a otra ruta
     // '3.1' => 'kanto-route-2-area',

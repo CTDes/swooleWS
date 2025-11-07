@@ -72,6 +72,9 @@ class MessageHandler
             case 'BATTLE_ACTION':
                 $this->handleBattleAction($server, $fd, $playerId, $payload);
                 break;
+            case 'BATTLE_TEST_END':
+                $this->handleBattleTestEnd($server, $fd, $playerId, $payload);
+                break;
             case 'CHAT_MESSAGE':
                 $this->handleChatMessage($server, $fd, $playerId, $payload);
                 break;
@@ -324,11 +327,14 @@ class MessageHandler
         if (!$hasTransition) {
             $encounterService = $this->services['encounter'] ?? null;
             if ($encounterService) {
+                error_log("[MOVE] Verificando encuentro: playerId={$playerId}, map={$currentRoom}, position=({$tileX},{$tileY})");
                 $encounter = $encounterService->checkEncounter($playerId, $currentRoom, $tileX, $tileY);
                 
                 if ($encounter) {
                     // Generar battleId único
                     $battleId = uniqid('battle_', true);
+                    
+                    error_log("[MOVE] ✓ ENCUENTRO TRIGGERED: playerId={$playerId}, battleId={$battleId}, pokemon={$encounter['pokemon']}, level={$encounter['level']}");
                     
                     // Enviar evento de encuentro al jugador
                     $server->push($fd, json_encode([
@@ -343,8 +349,12 @@ class MessageHandler
                     
                     // No enviar MOVE_CONFIRMED aquí, el encuentro lo reemplaza
                     return;
+                } else {
+                    error_log("[MOVE] No hay encuentro: playerId={$playerId}, map={$currentRoom}, position=({$tileX},{$tileY})");
                 }
             }
+        } else {
+            error_log("[MOVE] Encuentro omitido (hay transición): playerId={$playerId}, map={$currentRoom}, position=({$tileX},{$tileY})");
         }
         
         // Broadcast a otros jugadores
@@ -418,6 +428,82 @@ class MessageHandler
                 'message' => 'Battle actions not implemented yet'
             ]
         ]));
+    }
+
+    /**
+     * Handler para testing: Simula el final de una batalla
+     * Solo para desarrollo/testing - NO usar en producción
+     */
+    private function handleBattleTestEnd(Server $server, int $fd, string $playerId, array $payload): void
+    {
+        $battleId = $payload['battleId'] ?? uniqid('battle_', true);
+        $winner = $payload['winner'] ?? 'player'; // 'player' | 'enemy' | 'fled'
+        
+        // Si se especifica targetPlayerId, usar ese jugador; si no, usar el que envió el mensaje
+        $targetPlayerId = $payload['targetPlayerId'] ?? $playerId;
+        
+        // Buscar el fd del jugador objetivo
+        $targetFd = $this->connectionManager->getFd($targetPlayerId);
+        
+        if (!$targetFd) {
+            error_log("[BATTLE_TEST] Error: Jugador {$targetPlayerId} no está conectado");
+            $server->push($fd, json_encode([
+                'type' => 'ERROR',
+                'payload' => [
+                    'code' => 'PLAYER_NOT_CONNECTED',
+                    'message' => "Jugador {$targetPlayerId} no está conectado"
+                ]
+            ]));
+            return;
+        }
+        
+        // Obtener stats actuales del jugador objetivo
+        $playerData = $this->playerManager->loadPlayer($targetPlayerId);
+        $currentHp = $playerData['hp'] ?? 100;
+        $maxHp = $playerData['maxHp'] ?? 100;
+        $level = $playerData['level'] ?? 1;
+        $experience = $playerData['experience'] ?? 0;
+        
+        // Calcular experiencia ganada (solo si ganó)
+        $experienceGained = 0;
+        if ($winner === 'player') {
+            $experienceGained = $payload['experienceGained'] ?? 50;
+            $experience += $experienceGained;
+            
+            // Simular pérdida de HP (10% del max)
+            $currentHp = max(1, $currentHp - (int)($maxHp * 0.1));
+        } elseif ($winner === 'enemy') {
+            // Si perdió, reducir HP significativamente
+            $currentHp = max(1, (int)($maxHp * 0.3));
+        }
+        
+        error_log("[BATTLE_TEST] Simulando final de batalla: targetPlayerId={$targetPlayerId}, battleId={$battleId}, winner={$winner}, targetFd={$targetFd}");
+        
+        // Enviar evento BATTLE_ENDED al jugador objetivo
+        $server->push($targetFd, json_encode([
+            'type' => 'BATTLE_ENDED',
+            'payload' => [
+                'battleId' => $battleId,
+                'winner' => $winner,
+                'experienceGained' => $experienceGained,
+                'playerStats' => [
+                    'hp' => $currentHp,
+                    'maxHp' => $maxHp,
+                    'level' => $level,
+                    'experience' => $experience
+                ]
+            ]
+        ]));
+        
+        // Confirmar al script que se envió
+        if ($fd !== $targetFd) {
+            $server->push($fd, json_encode([
+                'type' => 'INFO',
+                'payload' => [
+                    'message' => "BATTLE_ENDED enviado a jugador {$targetPlayerId}"
+                ]
+            ]));
+        }
     }
 
     private function handleChatMessage(Server $server, int $fd, string $playerId, array $payload): void
