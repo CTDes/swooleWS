@@ -64,6 +64,8 @@ docker-compose up app
 El servidor estará disponible en:
 - **WebSocket**: `ws://localhost:9501`
 - **HTTP REST API**: `http://localhost:8080`
+- **Showdown Service**: `http://localhost:3000` (batallas Pokémon)
+- **Sprites Service**: `http://localhost:3001` (sprites de Pokémon)
 
 ### Probar el servidor
 
@@ -78,6 +80,8 @@ SwooleWS/
 ├── maps/             # Mapas exportados de Tiled (JSON)
 ├── config/           # Configuraciones
 ├── public/           # Archivos públicos (HTTP API)
+├── showdown-service/ # Microservicio Node.js para batallas Pokémon
+├── sprites-service/   # Microservicio Node.js para servir sprites
 └── .docker/          # Configuración Docker
 ```
 
@@ -88,6 +92,7 @@ SwooleWS/
 - [Guía de Testing](./TESTING.md)
 - [Sistema de Transiciones de Mapas](./MAP_TRANSITION_TRIGGERS_SPEC.md)
 - [Guía de Integración Phaser](./PHASER_MAP_TRANSITIONS.md)
+- [Configuración del Servicio de Sprites](./SPRITES_SERVICE_SETUP.md)
 
 ## 🧪 Testing
 
@@ -135,6 +140,27 @@ docker-compose exec app php scripts/generate-map-transitions.php --map=3.0
 - Máximo 4 triggers por mapa
 
 El script valida todos los triggers y falla si encuentra errores. Ver [MAP_TRANSITION_TRIGGERS_SPEC.md](./MAP_TRANSITION_TRIGGERS_SPEC.md) para más detalles.
+
+### Configurar el servicio de sprites
+
+El servicio de sprites sirve archivos estáticos desde el repositorio oficial de Smogon. Para configurarlo:
+
+```bash
+# Clonar el repositorio de sprites (requiere varios GB de espacio)
+cd sprites-service
+./setup-sprites.sh
+
+# O manualmente:
+git clone https://github.com/smogon/sprites.git sprites
+```
+
+Luego configura los recursos genéricos en `config/pokemon-sprites.php` y reinicia el servicio:
+
+```bash
+docker-compose restart sprites-service
+```
+
+Ver [SPRITES_SERVICE_SETUP.md](./SPRITES_SERVICE_SETUP.md) para más detalles.
 
 ## 🔧 Configuración
 

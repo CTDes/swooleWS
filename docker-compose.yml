@@ -21,6 +21,7 @@ services:
       - REDIS_PORT=6379
       - JWT_SECRET=${JWT_SECRET}
       - SHOWDOWN_SERVICE_URL=http://showdown-service:3000
+      - SPRITES_SERVICE_URL=http://sprites-service:3001
     ports:
       - "9501:9501"  # WebSocket
       - "8080:8080"  # HTTP REST
@@ -30,6 +31,8 @@ services:
       redis:
         condition: service_healthy
       showdown-service:
+        condition: service_started
+      sprites-service:
         condition: service_started
     networks:
       - swoolews_network
@@ -118,6 +121,24 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-info}
     ports:
       - "3000:3000"
+    networks:
+      - swoolews_network
+    restart: unless-stopped
+
+  # Microservicio Node.js para servir sprites de Pokémon
+  sprites-service:
+    build:
+      context: ./sprites-service
+      dockerfile: Dockerfile
+    container_name: swoolews_sprites
+    environment:
+      - PORT=3001
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - SPRITES_DIR=/app/sprites
+    volumes:
+      - ./sprites-service/sprites:/app/sprites
+    ports:
+      - "3001:3001"
     networks:
       - swoolews_network
     restart: unless-stopped

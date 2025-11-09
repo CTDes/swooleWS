@@ -23,8 +23,10 @@ use SwooleWS\Services\MapTransitionService;
 use SwooleWS\Cache\RedisConnection;
 use SwooleWS\Cache\TokenBlacklist;
 use SwooleWS\Cache\RoomStateCache;
+use SwooleWS\Cache\PlayerStateCache;
 use SwooleWS\Cache\MapTransitionCache;
 use SwooleWS\Database\Connection;
+use SwooleWS\Repositories\PlayerDataRepository;
 use SwooleWS\Utils\Logger;
 use SwooleWS\Utils\HttpClient;
 
@@ -85,10 +87,16 @@ class Bootstrap
         $tiledMapParser = new TiledMapParser();
         $mapService = new MapService($tiledMapParser);
         
-        $this->playerManager = new PlayerManager($this->db, $mapService);
+        // Inicializar repositorio de datos de jugador
+        $playerDataRepository = new PlayerDataRepository($this->db);
+        
+        // Crear PlayerStateCache para compartir estado entre workers
+        $playerStateCache = new PlayerStateCache($this->redis);
         
         // Crear RoomStateCache para compartir estado entre workers
         $roomStateCache = new RoomStateCache($this->redis);
+        
+        $this->playerManager = new PlayerManager($this->db, $mapService, $playerDataRepository, $playerStateCache, $roomStateCache);
         $this->roomManager = new RoomManager($this->playerManager, $roomStateCache);
         
         $this->battleManager = new BattleManager();

@@ -1,0 +1,15 @@
+# Dependencias
+node_modules/
+npm-debug.log
+package-lock.json
+
+# Directorio de sprites (el repo se clona manualmente)
+sprites/
+
+# Logs
+*.log
+
+# Variables de entorno
+.env
+.env.local
+

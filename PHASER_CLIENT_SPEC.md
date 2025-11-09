@@ -125,6 +125,21 @@ function connectWithToken(token) {
     },
     "roomState": {
       "players": ["player123", "player456"]
+    },
+    "resources": {
+      "common": [
+        "http://localhost:3001/sprites/data/trainers/player.png"
+      ],
+      "spritesheets": [
+        "http://localhost:3001/sprites/data/characters/player-walk.png"
+      ],
+      "starter_pokemon": [
+        "http://localhost:3001/sprites/data/pokemon/gen8/bulbasaur.png"
+      ],
+      "service": {
+        "base_url": "http://localhost:3001",
+        "sprites_prefix": "/sprites"
+      }
     }
   }
 }
@@ -134,6 +149,8 @@ function connectWithToken(token) {
 1. Guardar `playerId` y `currentMap`
 2. Posicionar al jugador en `position.tileX` y `position.tileY`
 3. Mostrar otros jugadores de `roomState.players`
+4. **Precargar recursos de sprites** desde `resources.common`, `resources.spritesheets`, y `resources.starter_pokemon`
+5. Guardar `resources.service.base_url` y `resources.service.sprites_prefix` para construir URLs de sprites dinámicos con `@pkmn/img`
 
 ---
 

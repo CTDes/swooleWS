@@ -115,5 +115,72 @@ class PlayerDataRepository
             return false;
         }
     }
+
+    /**
+     * Actualizar múltiples jugadores en una transacción (batch update)
+     * 
+     * @param array $playersData Array de ['playerId' => string, 'data' => array]
+     * @return array ['saved' => int, 'errors' => int]
+     */
+    public function updateBatch(array $playersData): array
+    {
+        if (empty($playersData)) {
+            return ['saved' => 0, 'errors' => 0];
+        }
+
+        $saved = 0;
+        $errors = 0;
+
+        try {
+            return $this->executeWithReconnect(function ($pdo) use ($playersData, &$saved, &$errors) {
+                $allowedFields = ['current_map', 'tile_x', 'tile_y', 'hp', 'max_hp', 'level', 'experience', 'facing'];
+                
+                // Iniciar transacción
+                $pdo->beginTransaction();
+                
+                try {
+                    foreach ($playersData as $item) {
+                        $playerId = $item['playerId'];
+                        $data = $item['data'];
+                        
+                        $updates = [];
+                        $params = ['player_id' => $playerId];
+                        
+                        foreach ($allowedFields as $field) {
+                            if (isset($data[$field])) {
+                                $updates[] = "{$field} = :{$field}";
+                                $params[$field] = $data[$field];
+                            }
+                        }
+                        
+                        if (empty($updates)) {
+                            continue;
+                        }
+                        
+                        $sql = "UPDATE player_data SET " . implode(', ', $updates) . " WHERE player_id = :player_id";
+                        $stmt = $pdo->prepare($sql);
+                        
+                        if ($stmt->execute($params)) {
+                            $saved++;
+                        } else {
+                            $errors++;
+                        }
+                    }
+                    
+                    // Commit transacción
+                    $pdo->commit();
+                    
+                    return ['saved' => $saved, 'errors' => $errors];
+                } catch (PDOException $e) {
+                    // Rollback en caso de error
+                    $pdo->rollBack();
+                    throw $e;
+                }
+            });
+        } catch (PDOException $e) {
+            error_log("Error in batch update: " . $e->getMessage());
+            return ['saved' => $saved, 'errors' => count($playersData)];
+        }
+    }
 }
 

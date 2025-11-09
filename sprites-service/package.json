@@ -1,0 +1,25 @@
+{
+  "name": "swoolews-sprites-service",
+  "version": "1.0.0",
+  "description": "Microservicio Node.js para servir sprites de Pokémon desde el repositorio de Smogon",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js"
+  },
+  "keywords": [
+    "pokemon",
+    "sprites",
+    "static-files"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  }
+}
+

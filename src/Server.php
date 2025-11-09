@@ -90,9 +90,12 @@ class Server
             $autoSaveInterval = ($serverConfig['auto_save_interval'] ?? 30) * 1000; // ms
             $cleanupInterval = ($serverConfig['connection_cleanup_interval'] ?? 60) * 1000; // ms
             
-            // Timer para guardado automático
+            // Timer para guardado automático (envía a task worker para no bloquear)
             Timer::tick($autoSaveInterval, function () {
-                $this->playerManager->autoSaveAll();
+                // Enviar tarea a task worker (no bloquea el worker principal)
+                $this->server->task([
+                    'type' => 'auto_save_all',
+                ]);
             });
             
             // Timer para limpiar conexiones muertas
@@ -799,11 +802,21 @@ class Server
 
     public function onTask(SwooleServer $server, int $taskId, int $workerId, $data): void
     {
-        $this->logger->debug("Task #{$taskId} started in worker #{$workerId}");
+        $this->logger->debug("Task #{$taskId} started in task worker #{$workerId}");
         
         // Procesar diferentes tipos de tasks
         if (is_array($data) && isset($data['type'])) {
             switch ($data['type']) {
+                case 'auto_save_all':
+                    // Auto-save de jugadores (se ejecuta en task worker, no bloquea workers principales)
+                    try {
+                        $result = $this->playerManager->autoSaveAll();
+                        $this->logger->info("Auto-save task completed: {$result['saved']} saved, {$result['skipped']} skipped, {$result['errors']} errors");
+                    } catch (\Exception $e) {
+                        $this->logger->error("Auto-save task failed: " . $e->getMessage());
+                    }
+                    break;
+                
                 case 'broadcast_room':
                     // Broadcast a una sala (se ejecuta en cada worker)
                     if (isset($data['roomId'], $data['excludeFd'], $data['message'])) {

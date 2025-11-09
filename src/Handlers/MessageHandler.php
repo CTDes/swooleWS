@@ -166,13 +166,18 @@ class MessageHandler
         
         // Enviar estado inicial
         $roomState = $this->roomManager->getRoomState($roomId);
+        
+        // Cargar recursos de sprites para precargar
+        $resources = $this->loadSpriteResources();
+        
         $server->push($fd, json_encode([
             'type' => 'CONNECTED',
             'payload' => [
                 'playerId' => $playerId,
                 'currentMap' => $roomId,
                 'position' => $playerData['position'],
-                'roomState' => $roomState
+                'roomState' => $roomState,
+                'resources' => $resources
             ]
         ]));
         
@@ -317,9 +322,7 @@ class MessageHandler
         
         // Actualizar dirección si se proporciona
         if (!empty($direction)) {
-            $playerData = $this->playerManager->loadPlayer($playerId);
-            $playerData['facing'] = $direction;
-            $this->playerManager->savePlayer($playerId);
+            $this->playerManager->updateFacing($playerId, $direction);
         }
         
         // Verificar encuentro SOLO si no hubo transición
@@ -538,6 +541,65 @@ class MessageHandler
                 ]
             ], $server);
         }
+    }
+
+    /**
+     * Cargar recursos de sprites desde la configuración
+     * 
+     * @return array Lista de URLs de recursos a precargar
+     */
+    private function loadSpriteResources(): array
+    {
+        $configPath = __DIR__ . '/../../config/pokemon-sprites.php';
+        
+        if (!file_exists($configPath)) {
+            error_log("WARNING: pokemon-sprites.php config file not found");
+            return [
+                'common' => [],
+                'spritesheets' => [],
+                'starter_pokemon' => [],
+                'service' => [
+                    'base_url' => $_ENV['SPRITES_SERVICE_URL'] ?? 'http://localhost:3001',
+                    'sprites_prefix' => '/sprites'
+                ]
+            ];
+        }
+        
+        $config = require $configPath;
+        $baseUrl = $config['service']['base_url'] ?? 'http://localhost:3001';
+        $spritesPrefix = $config['service']['sprites_prefix'] ?? '/sprites';
+        
+        // Construir URLs completas para cada categoría
+        $resources = [
+            'common' => [],
+            'spritesheets' => [],
+            'starter_pokemon' => []
+        ];
+        
+        // Procesar cada categoría
+        foreach (['common', 'spritesheets', 'starter_pokemon'] as $category) {
+            if (isset($config[$category]['urls']) && is_array($config[$category]['urls'])) {
+                foreach ($config[$category]['urls'] as $url) {
+                    // Si la URL ya es completa (empieza con http), usarla tal cual
+                    // Si es relativa (empieza con /), construirla con base_url
+                    if (strpos($url, 'http') === 0) {
+                        $resources[$category][] = $url;
+                    } else {
+                        // Asegurar que la URL relativa empiece con /
+                        $relativePath = (strpos($url, '/') === 0) ? $url : '/' . $url;
+                        $resources[$category][] = rtrim($baseUrl, '/') . $spritesPrefix . $relativePath;
+                    }
+                }
+            }
+        }
+        
+        // Agregar información del servicio
+        $resources['service'] = [
+            'base_url' => $baseUrl,
+            'sprites_prefix' => $spritesPrefix
+        ];
+        
+        return $resources;
     }
 }
 
