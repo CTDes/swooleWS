@@ -19,10 +19,11 @@ RUN mkdir -p /app/sprites
 # Exponer puerto
 EXPOSE 3001
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:3001/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"
+# Health check - usar 127.0.0.1 explícitamente para evitar problemas con IPv6
+# Aumentar start-period para dar tiempo al servidor de iniciar
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3001/health || exit 1
 
-# Iniciar servidor
-CMD ["npm", "start"]
+# Iniciar servidor directamente con node para mejor manejo de señales
+CMD ["node", "src/server.js"]
 
